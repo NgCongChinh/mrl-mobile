@@ -3148,6 +3148,17 @@
     min-height: 44px;
     font-size: 14px;
   }
+  .rm-day-steps {
+    gap: 5px;
+  }
+  .rm-step-chip {
+    min-height: 36px;
+    padding: 4px 4px;
+    font-size: 11px;
+  }
+  .rm-day-breakdown {
+    gap: 4px;
+  }
   .rm-card-row {
     flex-wrap: wrap;
     gap: 8px;

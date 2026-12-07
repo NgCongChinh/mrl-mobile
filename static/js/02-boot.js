@@ -199,6 +199,7 @@ function computeWorkspaceStats() {
     ? computeClientSrsCounts(state.englishCards)
     : { total: roadmapCards.length, due_now: 0, learning: 0, new: roadmapCards.length, review: 0, mastered: 0, roadmap_total: roadmapCards.length, legacy_total: legacyCards.length, all_total: cards.length };
   const roadmapMastered = roadmapCards.filter((c) => (typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered')).length;
+  const roadmapStudied = roadmapCards.filter((c) => (typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new')).length;
   const english = {
     total: roadmapCards.length,
     mastered: roadmapMastered,
@@ -208,6 +209,7 @@ function computeWorkspaceStats() {
     srs,
     roadmapTotal: roadmapCards.length,
     roadmapMastered,
+    roadmapStudied,
     legacyCount: legacyCards.length,
     vocabCount: cards.length,
     quizCount: (state.englishQuizzes || []).filter((q) => q.quiz_type !== 'translate').length,
@@ -389,11 +391,11 @@ function renderPortalScreen() {
       </div>
       <div class="portal-stats">
         <div class="portal-stat-row"><span>${isEn ? 'Roadmap Due Today' : 'Bài cũ đến hạn (Lộ trình)'}</span><b class="portal-due-val">${stats.english.srs.due_now}</b></div>
-        <div class="portal-stat-row"><span>${isEn ? 'Roadmap Progress' : 'Đã thuộc lộ trình'}</span><b>${stats.english.roadmapMastered} / ${stats.english.roadmapTotal}</b></div>
+        <div class="portal-stat-row"><span>${isEn ? 'Studied / Mastered' : 'Đã học / Thuộc chắc'}</span><b>${stats.english.roadmapStudied} / ${stats.english.roadmapTotal} (${stats.english.roadmapMastered})</b></div>
         <div class="portal-stat-row"><span>${isEn ? 'Legacy Dictionary (GB EN)' : 'Từ điển kỹ thuật (GB EN)'}</span><b>${stats.english.legacyCount}</b></div>
         <div class="portal-led-bar">
-          <span class="portal-led-item"><span class="led led-mastered"></span>${isEn ? 'Mastered' : 'Đã thuộc'} <b>${stats.english.roadmapMastered}</b></span>
-          <span class="portal-led-item"><span class="led led-review"></span>${isEn ? 'Due' : 'Đến hạn'} <b>${stats.english.srs.due_now}</b></span>
+          <span class="portal-led-item"><span class="led led-mastered"></span>${isEn ? 'Mastered' : 'Thuộc chắc'} <b>${stats.english.roadmapMastered}</b></span>
+          <span class="portal-led-item"><span class="led led-review"></span>${isEn ? 'Learning' : 'Đang học'} <b>${Math.max(0, stats.english.roadmapStudied - stats.english.roadmapMastered)}</b></span>
           <span class="portal-led-item"><span class="led led-researching"></span>${isEn ? 'New' : 'Câu mới'} <b>${stats.english.srs.new}</b></span>
         </div>
       </div>

@@ -539,6 +539,14 @@ function isRoadmapCardMastered(card) {
   return st === 'mastered' || st === 'review';
 }
 
+function isRoadmapCardStudied(card) {
+  const st = String(card?.srs_stage || 'new').toLowerCase();
+  if (st !== 'new') return true;
+  if (String(card?.last_reviewed_at || '').trim()) return true;
+  if (Number(card?.repetitions || 0) > 0) return true;
+  return Array.isArray(card?.steps_done) && card.steps_done.length > 0;
+}
+
 function isRoadmapCardDue(card, nowStrOverride = null) {
   const st = String(card?.srs_stage || 'new').toLowerCase();
   if (st !== 'learning' && st !== 'review') return false;

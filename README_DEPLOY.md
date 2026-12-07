@@ -1,6 +1,6 @@
 # NC38 — Standalone Mobile PWA (`mobile_dist/`)
 
-- **Build ID:** `20261207030817`
+- **Build ID:** `20261207064009`
 - **Bundled Records:** `96` records + `67` SRS cards
 
 ## Cách xuất bản để dùng độc lập mọi nơi khi tắt máy tính

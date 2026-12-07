@@ -332,6 +332,9 @@
         : (String(c.term || '').trim() ? [String(c.term).trim()] : []));
     const slotSource = Array.isArray(c.slots) ? c.slots : (Array.isArray(c.slot_swaps) ? c.slot_swaps : []);
     const slots = slotSource.filter((s) => s && typeof s === 'object' && Object.keys(s).length > 0);
+    const rawSteps = Array.isArray(c.steps_done) ? c.steps_done : [];
+    const stepSet = new Set(rawSteps.map((x) => String(x || '').trim().toUpperCase()));
+    const stepsDone = ['A', 'B', 'C'].filter((s) => stepSet.has(s));
     const roadmap = typeof isRoadmapCard === 'function' ? isRoadmapCard(c) : false;
     const dayKey = roadmap && typeof getRoadmapDayKey === 'function' ? getRoadmapDayKey(c) : '';
     return {
@@ -348,6 +351,7 @@
       keywords: rawKeywords,
       effectiveKeywords: fallbackKeywords,
       slots,
+      stepsDone,
     };
   }
 
@@ -411,15 +415,38 @@
     const list = Array.from(map.entries()).map(([dayKey, cards]) => {
       const sortedCards = [...cards].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
       const mastered = sortedCards.filter((c) => (typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered')).length;
+      const studied = sortedCards.filter((c) => (typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new')).length;
       const due = sortedCards.filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false)).length;
+      const waiting = sortedCards.filter((c) => {
+        const isMast = typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered';
+        const isStud = typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new';
+        const isDueNow = typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false;
+        return isStud && !isMast && !isDueNow;
+      }).length;
+      const fresh = Math.max(0, sortedCards.length - studied);
+      const masteredPct = sortedCards.length ? Math.round((mastered * 100) / sortedCards.length) : 0;
+      const studiedPct = sortedCards.length ? Math.round((studied * 100) / sortedCards.length) : 0;
+      const learningPct = Math.max(0, studiedPct - masteredPct);
+      const stepCounts = {
+        A: sortedCards.filter((c) => (c.stepsDone || []).includes('A')).length,
+        B: sortedCards.filter((c) => (c.stepsDone || []).includes('B')).length,
+        C: sortedCards.filter((c) => (c.stepsDone || []).includes('C')).length,
+      };
       return {
         dayKey,
         cards: sortedCards,
         total: sortedCards.length,
         mastered,
+        studied,
         due,
+        waiting,
+        fresh,
         completed: sortedCards.length > 0 && mastered === sortedCards.length,
-        pct: sortedCards.length ? Math.round((mastered * 100) / sortedCards.length) : 0,
+        pct: masteredPct,
+        masteredPct,
+        studiedPct,
+        learningPct,
+        stepCounts,
       };
     });
     list.sort((a, b) => {
@@ -836,7 +863,20 @@
     _rerenderRoadmap();
   }
 
-  function _renderThreeGradeButtonsHtml(cardId, softLocked = false) {
+  function _computeNextFuzzyDays(card) {
+    const ivl = Number(card?.interval_days || 0);
+    if (ivl < 1) return 1;
+    if (ivl < 2) return 2;
+    if (ivl < 3) return 3;
+    return Math.max(Math.floor(ivl) + 1, Math.round(ivl * 1.25));
+  }
+
+  function _renderThreeGradeButtonsHtml(cardOrId, softLocked = false) {
+    const cardObj = (cardOrId && typeof cardOrId === 'object')
+      ? cardOrId
+      : (_getAllCards().find((c) => c.id === String(cardOrId || '')) || { id: String(cardOrId || ''), interval_days: 0 });
+    const cardId = String(cardObj.id || '');
+    const nextFuzzyDays = _computeNextFuzzyDays(cardObj);
     return `
       <div class="rm-grade-bar">
         <button type="button" class="rm-grade-btn g-forgot" onclick="gradeRoadmapMemory('${_esc(cardId)}', 1)">
@@ -845,7 +885,7 @@
         </button>
         <button type="button" class="rm-grade-btn g-fuzzy" onclick="gradeRoadmapMemory('${_esc(cardId)}', 2)">
           <span class="rm-grade-title">Nhớ mờ <kbd>2</kbd></span>
-          <small>Ôn lại sau 1 ngày</small>
+          <small>Ôn sau ${nextFuzzyDays} ngày</small>
         </button>
         <button type="button" class="rm-grade-btn g-solid ${softLocked ? 'soft-locked' : ''}" onclick="gradeRoadmapMemory('${_esc(cardId)}', 3)">
           <span class="rm-grade-title">${softLocked ? ICONS.lock(13) : ''} Thuộc chắc <kbd>3</kbd></span>
@@ -1075,7 +1115,7 @@
               <button type="button" class="btn btn-sm" onclick="unlockModeASoftLock()">${ICONS.unlock(13)} Mở khóa Thuộc chắc</button>
             </div>
 
-            <div class="rm-step-a-grade">${_renderThreeGradeButtonsHtml(card.id, softLocked)}</div>
+            <div class="rm-step-a-grade">${_renderThreeGradeButtonsHtml(card, softLocked)}</div>
           </div>
         `}
       </div>`;
@@ -1408,7 +1448,7 @@
                 </div>` : ''}
             </div>
 
-            ${_renderThreeGradeButtonsHtml(card.id, false)}
+            ${_renderThreeGradeButtonsHtml(card, false)}
           </div>
         `}
       </div>`;
@@ -1696,7 +1736,7 @@
             <b>Lưu ý phát âm:</b> ${_esc(card.phoneticAlert)}
           </div>` : ''}
 
-        ${_renderThreeGradeButtonsHtml(card.id, false)}
+        ${_renderThreeGradeButtonsHtml(card, false)}
       </div>`;
   }
 
@@ -1825,18 +1865,25 @@
             <button type="button" class="btn btn-sm" onclick="backToRoadmapDashboard()">${ICONS.arrowLeft(14)} Danh sách Ngày</button>
             <h2 class="rm-daylist-title">${_esc(dayObj.dayKey)}</h2>
             <span class="badge mono">${dayObj.total} câu</span>
-            <span class="badge">Đã thuộc ${dayObj.mastered}/${dayObj.total}</span>
+            <span class="badge">Đã học ${dayObj.studied}/${dayObj.total}</span>
+            <span class="badge">Thuộc chắc ${dayObj.mastered}/${dayObj.total}</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-indigo" onclick="startRoadmapDaySession('${_esc(dayObj.dayKey)}')">${ICONS.play(14)} Học Ngày này</button>
+            <button type="button" class="btn btn-indigo" onclick="startRoadmapDaySession('${_esc(dayObj.dayKey)}')">${ICONS.play(14)} ${dayObj.studied > 0 && !dayObj.completed ? 'Tiếp tục học' : 'Học Ngày này'}</button>
           </div>
         </div>
         <div class="rm-card-list">
           ${dayObj.cards.map((c, idx) => {
             const mastered = typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : false;
-            const stLabel = mastered ? 'Đã thuộc' : (c.srs_stage === 'learning' ? 'Đang học' : 'Mới');
-            const stCls = mastered ? 'is-mastered' : (c.srs_stage === 'learning' ? 'is-learning' : 'is-new');
+            const studied = typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : false;
+            const dueNow = typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false;
+            const ivlDays = Math.max(1, Math.round(Number(c.interval_days || 1)));
+            const stLabel = mastered
+              ? (dueNow ? `Thuộc (${ivlDays}d · Đến hạn)` : `Thuộc chắc (${ivlDays}d)`)
+              : (dueNow ? 'Cần ôn ngay' : (studied ? `Chờ ôn (${ivlDays}d)` : 'Mới'));
+            const stCls = mastered ? 'is-mastered' : (dueNow ? 'is-due' : (studied ? 'is-learning' : 'is-new'));
             const showSubTag = c.tag && c.tag !== dayObj.dayKey;
+            const stepsDone = Array.isArray(c.stepsDone) ? c.stepsDone : [];
             return `
               <div class="rm-card-row">
                 <div class="rm-row-idx">
@@ -1848,6 +1895,7 @@
                   <div class="rm-row-vi">${_esc(c.situationVi)}</div>
                   <div class="rm-row-meta">
                     <span class="rm-st-pill ${stCls}">${stLabel}</span>
+                    ${stepsDone.map((stCode) => `<span class="rm-row-step-tag">Bước ${stCode}</span>`).join('')}
                     ${c.cardType === 'slot_swap' ? `<span class="rm-type-pill">Slot Swap (${c.slots.length})</span>` : ''}
                     ${showSubTag ? `<span class="rm-type-pill">${_esc(c.tag)}</span>` : ''}
                   </div>
@@ -1868,6 +1916,7 @@
     const days = getRoadmapDaysSummary();
     const totalCards = days.reduce((acc, d) => acc + d.total, 0);
     const totalMastered = days.reduce((acc, d) => acc + d.mastered, 0);
+    const totalStudied = days.reduce((acc, d) => acc + d.studied, 0);
     const dueCards = getRoadmapCards().filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false));
     const dueCount = dueCards.length;
 
@@ -1881,7 +1930,7 @@
             <span>Hôm nay: <b>${Number(st.today_done || 0)}/${Number(st.daily_goal || 15)}</b></span>
           </div>
           <div class="rm-total-chip">
-            Đã thuộc <b>${totalMastered} / ${totalCards}</b> câu lộ trình
+            Đã học <b>${totalStudied} / ${totalCards}</b> <span class="rm-sep">·</span> Thuộc chắc <b>${totalMastered}</b>
           </div>
         </div>
         <button type="button" class="btn btn-indigo rm-import-btn" onclick="openRoadmapImportModal()">
@@ -1903,10 +1952,25 @@
         </button>
       </div>`;
 
+    const renderStepChip = (dayKey, stepCode, shortLabel, doneCnt, totalCnt) => {
+      const allDone = totalCnt > 0 && doneCnt >= totalCnt;
+      const partial = !allDone && doneCnt > 0;
+      const cls = allDone ? 'is-done' : (partial ? 'is-partial' : '');
+      const stateTxt = allDone ? ICONS.check(11) : (partial ? `<span class="rm-step-frac">${doneCnt}/${totalCnt}</span>` : '');
+      return `<button type="button" class="rm-step-chip ${cls}" onclick="startRoadmapDaySession('${_esc(dayKey)}', '${stepCode}')" title="Luyện bước ${stepCode} (${doneCnt}/${totalCnt} câu)"><b>${stepCode}</b><span>${shortLabel}</span>${stateTxt}</button>`;
+    };
+
     const gridHtml = days.length ? `
       <div class="rm-day-grid">
-        ${days.map((d) => `
-          <article class="rm-day-card ${d.completed ? 'is-completed' : ''}">
+        ${days.map((d) => {
+          const ctaText = d.completed ? 'Ôn lại Ngày này' : (d.studied > 0 ? 'Tiếp tục học' : 'Học Ngày này');
+          const breakdown = [];
+          if (d.mastered > 0) breakdown.push(`<span class="rm-bd-pill is-mastered">Thuộc ${d.mastered}</span>`);
+          if (d.waiting > 0) breakdown.push(`<span class="rm-bd-pill is-waiting">Chờ ôn ${d.waiting}</span>`);
+          if (d.due > 0) breakdown.push(`<span class="rm-bd-pill is-due">Cần ôn ${d.due}</span>`);
+          if (d.fresh > 0) breakdown.push(`<span class="rm-bd-pill is-fresh">Mới ${d.fresh}</span>`);
+          return `
+          <article class="rm-day-card ${d.completed ? 'is-completed' : (d.studied > 0 ? 'is-started' : '')}">
             <div class="rm-day-head">
               <h3 class="rm-day-title">${_esc(d.dayKey)}</h3>
               <span class="rm-day-count ${d.completed ? 'done' : ''}">
@@ -1915,13 +1979,22 @@
             </div>
             <div class="rm-day-prog-wrap">
               <div class="rm-day-prog-meta">
-                <span>Đã thuộc <b>${d.mastered}</b> / ${d.total}</span>
-                <span>${d.pct}%</span>
+                <span>Đã học <b>${d.studied}</b> / ${d.total}</span>
+                <span>Thuộc <b>${d.mastered}</b> / ${d.total}</span>
               </div>
-              <div class="rm-day-prog-bar"><i style="width:${d.pct}%"></i></div>
+              <div class="rm-day-prog-bar" aria-label="Đã học ${d.studied}/${d.total}, thuộc chắc ${d.mastered}/${d.total}">
+                <span class="rm-prog-mastered" style="width:${d.masteredPct}%"></span>
+                <span class="rm-prog-learning" style="width:${d.learningPct}%"></span>
+              </div>
+              <div class="rm-day-breakdown">${breakdown.join('')}</div>
+            </div>
+            <div class="rm-day-steps">
+              ${renderStepChip(d.dayKey, 'A', 'Nghe', d.stepCounts.A, d.total)}
+              ${renderStepChip(d.dayKey, 'B', 'Nói', d.stepCounts.B, d.total)}
+              ${renderStepChip(d.dayKey, 'C', 'Biến số', d.stepCounts.C, d.total)}
             </div>
             <button type="button" class="btn btn-indigo rm-day-start-btn" onclick="startRoadmapDaySession('${_esc(d.dayKey)}')">
-              ${ICONS.play(14)}<span>Học Ngày này</span>
+              ${ICONS.play(14)}<span>${ctaText}</span>
             </button>
             <div class="rm-day-sub-actions">
               <button type="button" class="btn btn-sm rm-day-list-btn" onclick="openRoadmapDayList('${_esc(d.dayKey)}')">
@@ -1931,8 +2004,8 @@
                 ${ICONS.trash(14)}
               </button>
             </div>
-          </article>
-        `).join('')}
+          </article>`;
+        }).join('')}
       </div>` : `
       <div class="rm-empty-box">
         <div class="rm-empty-title">Chưa có bài học nào trong Lộ trình theo Ngày</div>

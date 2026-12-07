@@ -482,6 +482,7 @@
     const isRoadmap = _isRoadmapCardJS(raw);
     const track = isRoadmap ? 'roadmap' : String(raw.track || '').trim();
     const lesson_day = isRoadmap ? _getRoadmapDayKeyJS(raw) : '';
+    const steps_done = _normalizeStepsDoneJS(raw.steps_done !== undefined ? raw.steps_done : raw.steps_done_json);
     return {
       tag: String(raw.tag || '').trim(),
       card_type,
@@ -493,8 +494,19 @@
       slots,
       track,
       lesson_day,
+      steps_done,
       is_roadmap: isRoadmap,
     };
+  }
+
+  function _normalizeStepsDoneJS(rawVal) {
+    let src = rawVal;
+    if (typeof src === 'string') {
+      try { src = JSON.parse(src); } catch (_) { src = []; }
+    }
+    if (!Array.isArray(src)) return [];
+    const seen = new Set(src.map((x) => String(x || '').trim().toUpperCase()));
+    return ['A', 'B', 'C'].filter((s) => seen.has(s));
   }
 
   function _sanitizeEnglishCardForPersist(raw) {
@@ -502,7 +514,7 @@
     const out = {};
     Object.keys(raw).forEach((k) => {
       if (String(k).startsWith('_') || _AUDIO_KEY_RE.test(String(k))) return;
-      if (k === 'keywords_json' || k === 'slots_json') return;
+      if (k === 'keywords_json' || k === 'slots_json' || k === 'steps_done_json') return;
       out[k] = raw[k];
     });
     const ext = _normalizeEnglishCardExtendedJS(raw);
@@ -3310,8 +3322,14 @@
         reps = 0; ivl = 0; ef = Math.max(1.3, Number((ef - 0.2).toFixed(2))); stage = 'learning'; xp = 5;
         nextDate = new Date(now.getTime() + 10 * 60000);
       } else if (grade === 2) {
-        reps = Math.max(1, reps); ivl = ivl < 1 ? 1 : Math.max(1, Math.round(ivl * 1.2)); ef = Math.max(1.3, Number((ef - 0.15).toFixed(2)));
-        stage = ivl < 3 ? 'learning' : (ivl >= 21 ? 'mastered' : 'review'); xp = 8;
+        if (ivl < 1) ivl = 1;
+        else if (ivl < 2) ivl = 2;
+        else if (ivl < 3) ivl = 3;
+        else ivl = Math.max(Math.floor(ivl) + 1, Math.round(ivl * 1.25));
+        reps = Math.max(1, reps + 1);
+        ef = Math.max(1.3, Number((ef - 0.12).toFixed(2)));
+        stage = ivl >= 21 ? 'mastered' : (ivl >= 3 ? 'review' : 'learning');
+        xp = 8;
         nextDate.setDate(nextDate.getDate() + ivl);
       } else if (grade === 3) {
         ivl = (reps === 0 || ivl <= 0) ? 1 : ((reps === 1 || ivl <= 1.5) ? 3 : Math.max(4, Math.round(ivl * ef)));
@@ -3323,6 +3341,11 @@
         stage = ivl >= 21 ? 'mastered' : 'review'; xp = 15;
         nextDate.setDate(nextDate.getDate() + ivl);
       }
+      const modeStepMap = { audio_reflex: 'A', combat_reflex: 'B', slot_swap: 'C' };
+      const stepLetter = modeStepMap[String(body.mode || '').trim().toLowerCase()] || '';
+      const stepSet = new Set(_normalizeStepsDoneJS(card.steps_done));
+      if (stepLetter) stepSet.add(stepLetter);
+      card.steps_done = ['A', 'B', 'C'].filter((s) => stepSet.has(s));
       card.srs_stage = stage;
       card.interval_days = ivl;
       card.ease_factor = ef;
@@ -3339,7 +3362,7 @@
       const cid = decodeURIComponent(match[1]);
       const card = (snap.english_cards || []).find((c) => c.id === cid);
       if (!card) return _jsonResponse({ detail: 'Card not found' }, 404);
-      card.srs_stage = 'new'; card.interval_days = 0; card.ease_factor = 2.5; card.repetitions = 0; card.next_review_at = ''; card.updated_at = utcNowIso();
+      card.srs_stage = 'new'; card.interval_days = 0; card.ease_factor = 2.5; card.repetitions = 0; card.next_review_at = ''; card.last_reviewed_at = ''; card.steps_done = []; card.updated_at = utcNowIso();
       await saveLocalSnapshot(snap);
       return _jsonResponse({ card, ..._bootstrapPayloadFromSnap(snap) });
     }
