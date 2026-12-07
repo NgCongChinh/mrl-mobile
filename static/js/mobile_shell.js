@@ -95,9 +95,8 @@
       ];
     } else if (state.activeWorkspace === 'english') {
       pills = [
-        { lbl: isEn ? '01 Study Today' : '01 Học hôm nay', on: state.activeTab === 'en-quiz', act: "mobileSubGo('english','en-quiz')" },
-        { lbl: isEn ? '02 Combat Lab' : '02 Thực chiến', on: state.activeTab === 'en-coach', act: "mobileSubGo('english','en-coach')" },
-        { lbl: isEn ? '03 Vocab Bank' : '03 Kho từ & AI', on: state.activeTab === 'en-vocab-bank', act: "mobileSubGo('english','en-vocab-bank')" },
+        { lbl: isEn ? '01 Daily Roadmap' : '01 Lộ trình Ngày', on: state.activeTab === 'en-quiz', act: "mobileSubGo('english','en-quiz')" },
+        { lbl: isEn ? '02 Dictionary' : '02 Từ điển cũ', on: state.activeTab === 'en-vocab-bank', act: "mobileSubGo('english','en-vocab-bank')" },
       ];
     }
 

@@ -36,8 +36,9 @@ const state = {
   enBankFilters: { category: 'ALL', status: 'ALL', q: '' },
   openQuiz: {
     showGenPanel: false,
-    studyMode: 'flashcard', // 'flashcard' | 'mcq' | 'cloze' | 'dictation'
+    studyMode: 'flashcard', // 'audio_reflex' | 'combat_reflex' | 'slot_swap' | 'flashcard' | 'mcq' | 'cloze' | 'dictation'
     srsFilter: 'due_now',   // 'due_now' | 'learning' | 'new' | 'mastered' | 'ALL'
+    tagFilter: 'ALL',
     cardIdx: 0,
     cardFlipped: false,
     sourceMode: 'database',
@@ -50,6 +51,17 @@ const state = {
     dictationInputs: {},
     dictationGraded: {},
     stats: { correct: 0, wrong: 0 },
+  },
+  enRoadmap: {
+    view: 'dashboard', // 'dashboard' | 'session' | 'day_list'
+    sessionScope: 'day', // 'day' | 'due'
+    sessionDayKey: '',
+    sessionStep: 'A', // 'A' | 'B' | 'C'
+    cardIdx: 0,
+    dueCardIds: [],
+    listDayKey: '',
+    stepDone: false,
+    weakCardIds: [],
   },
   enCoach: {
     drillId: '',
@@ -441,5 +453,98 @@ async function copyCodeBlock(btn, bufferKey) {
 function renderTagChipsPlain(tags = []) {
   if (!tags || !tags.length) return '';
   return tags.map((x) => `<button type="button" class="tag tag-comp" onclick="event.stopPropagation(); openCrossRefDrawer('${escapeHtml(x)}')">${escapeHtml(x)}</button>`).join('');
+}
+
+function _parseRecordIdOrder(id) {
+  const m = /^([A-Za-z]+)-(\d+)$/.exec(String(id || '').trim());
+  if (!m) return null;
+  return { prefix: m[1].toUpperCase(), num: parseInt(m[2], 10) };
+}
+
+function _parseCreatedAtMs(val) {
+  const raw = String(val || '').trim();
+  if (!raw) return 0;
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Sort records newest-first by numeric ID suffix (same prefix), then created_at, then ID. */
+function sortRecordsNewestFirst(list) {
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+    const pa = _parseRecordIdOrder(a?.id);
+    const pb = _parseRecordIdOrder(b?.id);
+    if (pa && pb && pa.prefix === pb.prefix && pa.num !== pb.num) {
+      return pb.num - pa.num;
+    }
+    const ta = _parseCreatedAtMs(a?.created_at);
+    const tb = _parseCreatedAtMs(b?.created_at);
+    if (ta !== tb) return tb - ta;
+    return String(b?.id || '').localeCompare(String(a?.id || ''), undefined, { numeric: true });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Unified Roadmap Card Classification (Lộ trình theo Ngày vs Kho từ điển cũ)
+// ---------------------------------------------------------------------------
+const _RM_TAG_RE = /(?:tuần|tuan|ngày|ngay|week|day|\bw\d+|\bd\d+)/i;
+const _RM_ID_RE = /^(?:lmw_|w\d+_d\d+)/i;
+const _RM_WK_DAY_RE = /(?:tuần|tuan|week|w)\s*(\d+)[^0-9]{0,12}(?:ngày|ngay|day|d)\s*(\d+)/i;
+const _RM_ID_WK_DAY_RE = /(?:^|_)w(\d+)_d(\d+)/i;
+const _RM_DAY_ONLY_RE = /(?:ngày|ngay|day)\s*(\d+)/i;
+
+function isRoadmapCard(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.is_roadmap === true) return true;
+  if (String(item.track || '').trim().toLowerCase() === 'roadmap') return true;
+  if (String(item.lesson_day || '').trim()) return true;
+  const cid = String(item.id || '').trim();
+  if (_RM_ID_RE.test(cid)) return true;
+  const tag = String(item.tag || '').trim();
+  if (tag && _RM_TAG_RE.test(tag) && !/^ENG-\d+$/i.test(cid)) return true;
+  return false;
+}
+
+function getRoadmapDayKey(item) {
+  if (!item || typeof item !== 'object') return '';
+  const ld = String(item.lesson_day || '').trim();
+  if (ld) {
+    const m = ld.match(_RM_WK_DAY_RE);
+    return m ? `Tuần ${Number(m[1])} - Ngày ${Number(m[2])}` : ld;
+  }
+  const tag = String(item.tag || '').trim();
+  if (tag) {
+    const m = tag.match(_RM_WK_DAY_RE);
+    if (m) return `Tuần ${Number(m[1])} - Ngày ${Number(m[2])}`;
+  }
+  const cid = String(item.id || '').trim();
+  const mid = cid.match(_RM_ID_WK_DAY_RE);
+  if (mid) return `Tuần ${Number(mid[1])} - Ngày ${Number(mid[2])}`;
+  if (tag && _RM_DAY_ONLY_RE.test(tag)) return tag;
+  if (tag) return tag;
+  return 'Lộ trình chung';
+}
+
+function parseRoadmapDayOrder(dayKey) {
+  const s = String(dayKey || '').trim();
+  const m = s.match(_RM_WK_DAY_RE);
+  if (m) return { week: Number(m[1]), day: Number(m[2]), raw: s };
+  const md = s.match(_RM_DAY_ONLY_RE);
+  if (md) return { week: 0, day: Number(md[1]), raw: s };
+  return { week: 9999, day: 9999, raw: s };
+}
+
+function isRoadmapCardMastered(card) {
+  const st = String(card?.srs_stage || 'new').toLowerCase();
+  return st === 'mastered' || st === 'review';
+}
+
+function isRoadmapCardDue(card, nowStrOverride = null) {
+  const st = String(card?.srs_stage || 'new').toLowerCase();
+  if (st !== 'learning' && st !== 'review') return false;
+  const nxt = String(card?.next_review_at || '').trim();
+  if (!nxt) return true;
+  const nowStr = nowStrOverride || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
+  return nxt <= nowStr;
 }
 

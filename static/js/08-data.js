@@ -466,6 +466,10 @@ async function submitRepairForm(event) {
     enterWorkspace('mrl', 'repairs');
     showToast(`Đã lưu ${saved.id}`, 'success');
     await fetchBootstrap(true);
+    if (!id) {
+      const listEl = document.getElementById('repair-list');
+      if (listEl) listEl.scrollTop = 0;
+    }
     if (!id && typeof openMobileDetailOverlay === 'function') {
       openMobileDetailOverlay('repair', saved.id);
     }
@@ -625,6 +629,10 @@ async function submitKnowledgeForm(event) {
     enterWorkspace('mrl', 'knowledge');
     showToast(`Đã lưu ${saved.id}`, 'success');
     await fetchBootstrap(true);
+    if (!id) {
+      const listEl = document.getElementById('knowledge-list');
+      if (listEl) listEl.scrollTop = 0;
+    }
   } catch (err) { showToast(err.message, 'error'); }
 }
 
@@ -973,4 +981,565 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (modalParam === 'plc') openPlcModal(qs.get('id') || null);
   else if (modalParam === 'network') openNetworkModal(qs.get('id') || null);
   else if (modalParam === 'knowledge') openKnowledgeModal(qs.get('id') || null);
+});
+
+// ---------------------------------------------------------------------------
+// Repair Word Report (.docx) Modal Controller (Desktop / FastAPI Local Only)
+// ---------------------------------------------------------------------------
+const _rrState = {
+  caseId: null,
+  busy: false,
+  images: [],
+  customFilenameManual: false,
+  lastAutoBase: '',
+};
+
+const _RR_SVG_TRASH = '<svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+const _RR_SVG_SPARK = '<svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.35 3.65L13 6.8l-3.65 1.35L8 11.8 6.65 8.15 3 6.8l3.65-1.35L8 1.8z"/><path d="M12.6 10.6l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45z"/></svg>';
+const _RR_SVG_SPIN = '<svg class="rr-svg rr-spin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/></svg>';
+const _RR_SVG_DL = '<svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2v7.6M4.8 7.2 8 10.4l3.2-3.2"/><path d="M2.8 12.2v1.1A1.2 1.2 0 0 0 4 14.5h8a1.2 1.2 0 0 0 1.2-1.2v-1.1"/></svg>';
+
+function _rrAutoResizeAll() {
+  document.querySelectorAll('#repair-report-modal .rr-auto-ta').forEach((ta) => {
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.max(46, ta.scrollHeight + 4)}px`;
+  });
+}
+
+function _rrSetStatus(text, kind = 'idle') {
+  const el = document.getElementById('rr-status-pill');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `rr-status-pill ${kind ? `is-${kind}` : ''}`.trim();
+}
+
+function _rrSanitizeFilePart(text) {
+  return String(text || '')
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.\-_]+|[\s.\-_]+$/g, '')
+    .slice(0, 80);
+}
+
+function _rrComputeAutoBaseFilename() {
+  const proj = _rrSanitizeFilePart(document.getElementById('rr-project-number')?.value || '');
+  const pic = _rrSanitizeFilePart(document.getElementById('rr-person-in-charge')?.value || 'NGUYENCONGCHINH') || 'NGUYENCONGCHINH';
+  const cid = _rrSanitizeFilePart(_rrState.caseId || 'REPORT') || 'REPORT';
+  return `${proj || cid}-${pic}`;
+}
+
+function updateReportFilenamePreview() {
+  const inp = document.getElementById('rr-filename-input');
+  if (!inp) return;
+  const autoBase = _rrComputeAutoBaseFilename();
+  inp.placeholder = autoBase;
+  const curClean = String(inp.value || '').trim().replace(/\.docx$/i, '');
+  if (!_rrState.customFilenameManual || !curClean || curClean === _rrState.lastAutoBase) {
+    inp.value = autoBase;
+    _rrState.customFilenameManual = false;
+  }
+  _rrState.lastAutoBase = autoBase;
+}
+
+function onReportFilenameManualInput() {
+  const inp = document.getElementById('rr-filename-input');
+  if (!inp) return;
+  const curClean = _rrSanitizeFilePart(String(inp.value || '').trim().replace(/\.docx$/i, ''));
+  const autoBase = _rrComputeAutoBaseFilename();
+  _rrState.customFilenameManual = Boolean(curClean && curClean !== autoBase);
+}
+
+function _rrSyncResultClass(sel) {
+  if (!sel) return;
+  const val = String(sel.value || '').toUpperCase();
+  sel.classList.remove('is-ok', 'is-ng');
+  if (val === 'OKAY') sel.classList.add('is-ok');
+  else if (val === 'FAULT' || val === 'NG') sel.classList.add('is-ng');
+}
+
+function _rrRenderMultimeterRows(rows) {
+  const tbody = document.getElementById('rr-mm-tbody');
+  if (!tbody) return;
+  const list = Array.isArray(rows) ? rows : [];
+  tbody.innerHTML = list.map((r, idx) => {
+    const rawRes = String(r.result || '').toUpperCase();
+    const resVal = rawRes === 'NG' ? 'FAULT' : rawRes;
+    const resCls = resVal === 'OKAY' ? 'is-ok' : (resVal === 'FAULT' ? 'is-ng' : '');
+    return `
+      <tr data-mm-area="${escapeHtml(r.area || '')}">
+        <td class="rr-td-no mono">${idx + 1}</td>
+        <td class="rr-td-area mono">${escapeHtml(r.area || '')}</td>
+        <td><textarea rows="1" class="inp rr-cell-ta rr-mm-desc" spellcheck="false" placeholder="Mô tả / Thông số đo...">${escapeHtml(r.description || '')}</textarea></td>
+        <td>
+          <select class="sel rr-mm-res ${resCls}" data-no-filter-menu="1" onchange="_rrSyncResultClass(this)">
+            <option value="" ${resVal === '' ? 'selected' : ''}>—</option>
+            <option value="OKAY" ${resVal === 'OKAY' ? 'selected' : ''}>OKAY</option>
+            <option value="FAULT" ${resVal === 'FAULT' ? 'selected' : ''}>FAULT</option>
+          </select>
+        </td>
+        <td><input type="text" class="inp rr-cell-inp rr-mm-abn" spellcheck="false" placeholder="Điểm bất thường..." value="${escapeHtml(r.abnormal_points || '')}" /></td>
+      </tr>`;
+  }).join('');
+}
+
+function renumberReportTable(tbodyId) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+    const noCell = tr.querySelector('.rr-td-no');
+    if (noCell) noCell.textContent = String(idx + 1);
+  });
+}
+
+function _rrRemoveTableRow(btn, tbodyId) {
+  const tbody = document.getElementById(tbodyId);
+  const tr = btn?.closest('tr');
+  if (!tbody || !tr) return;
+  if (tbody.querySelectorAll('tr').length <= 1) {
+    tr.querySelectorAll('input, textarea').forEach((el) => { el.value = ''; });
+    return;
+  }
+  tr.remove();
+  renumberReportTable(tbodyId);
+}
+
+function addReportPartRow(row = { partnumber: '', description: '', quantity: '', position_price: '' }) {
+  const tbody = document.getElementById('rr-parts-tbody');
+  if (!tbody) return;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="rr-td-no mono">${tbody.children.length + 1}</td>
+    <td><input type="text" class="inp rr-cell-inp mono rr-part-pn" spellcheck="false" placeholder="Mã linh kiện..." value="${escapeHtml(row.partnumber || '')}" /></td>
+    <td><input type="text" class="inp rr-cell-inp rr-part-desc" spellcheck="false" placeholder="Tên / Mô tả linh kiện..." value="${escapeHtml(row.description || '')}" /></td>
+    <td><input type="text" class="inp rr-cell-inp mono rr-part-qty" spellcheck="false" placeholder="SL" value="${escapeHtml(row.quantity || '')}" /></td>
+    <td><input type="text" class="inp rr-cell-inp rr-part-pos" spellcheck="false" placeholder="Vị trí / Kho / Giá..." value="${escapeHtml(row.position_price || '')}" /></td>
+    <td class="rr-td-act"><button type="button" class="rr-row-del" onclick="_rrRemoveTableRow(this, 'rr-parts-tbody')" title="Xóa dòng">${_RR_SVG_TRASH}</button></td>`;
+  tbody.appendChild(tr);
+}
+
+function addReportTimeRow(row = { date: '', task_description: '', hour: '', level: '' }) {
+  const tbody = document.getElementById('rr-time-tbody');
+  if (!tbody) return;
+  const defDate = row.date || document.getElementById('rr-checked-date')?.value || '';
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="rr-td-no mono">${tbody.children.length + 1}</td>
+    <td><input type="text" class="inp rr-cell-inp mono rr-time-date" spellcheck="false" placeholder="YYYY-MM-DD" value="${escapeHtml(defDate)}" /></td>
+    <td><input type="text" class="inp rr-cell-inp rr-time-task" spellcheck="false" placeholder="Nội dung công việc..." value="${escapeHtml(row.task_description || '')}" /></td>
+    <td><input type="text" class="inp rr-cell-inp mono rr-time-hour" spellcheck="false" placeholder="VD: 2.5h" value="${escapeHtml(row.hour || '')}" /></td>
+    <td><input type="text" class="inp rr-cell-inp rr-time-level" spellcheck="false" placeholder="VD: Medium" value="${escapeHtml(row.level || '')}" /></td>
+    <td class="rr-td-act"><button type="button" class="rr-row-del" onclick="_rrRemoveTableRow(this, 'rr-time-tbody')" title="Xóa dòng">${_RR_SVG_TRASH}</button></td>`;
+  tbody.appendChild(tr);
+}
+
+function updateReportImagesCount() {
+  const el = document.getElementById('rr-images-count');
+  if (!el) return;
+  const checks = Array.from(document.querySelectorAll('#rr-images-grid .rr-img-check'));
+  const sel = checks.filter((c) => c.checked).length;
+  el.textContent = `${sel}/${checks.length}`;
+}
+
+function toggleAllReportImages(checked) {
+  document.querySelectorAll('#rr-images-grid .rr-img-check').forEach((cb) => {
+    cb.checked = Boolean(checked);
+    cb.closest('.rr-img-card')?.classList.toggle('is-selected', Boolean(checked));
+  });
+  updateReportImagesCount();
+}
+
+function renderReportImagesGrid(images) {
+  const grid = document.getElementById('rr-images-grid');
+  if (!grid) return;
+  const list = Array.isArray(images) ? images : [];
+  _rrState.images = list;
+  if (!list.length) {
+    grid.innerHTML = '<div class="rr-img-empty">Ca sửa chữa này chưa có hình ảnh đính kèm.</div>';
+    updateReportImagesCount();
+    return;
+  }
+  grid.innerHTML = list.map((im, idx) => {
+    const selected = im.selected !== false;
+    const url = escapeHtml(im.url || im.file_path || '');
+    return `
+      <div class="rr-img-card ${selected ? 'is-selected' : ''}" data-img-idx="${idx}">
+        <label class="rr-img-thumb-wrap">
+          <input type="checkbox" class="rr-img-check" ${selected ? 'checked' : ''} onchange="this.closest('.rr-img-card').classList.toggle('is-selected', this.checked); updateReportImagesCount();" />
+          <span class="rr-img-badge mono">#${idx + 1}</span>
+          <img src="${url}" alt="${escapeHtml(im.caption || `Ảnh ${idx + 1}`)}" loading="lazy" />
+        </label>
+        <input type="text" class="inp rr-img-cap" spellcheck="false" placeholder="Chú thích ảnh trong Word..." value="${escapeHtml(im.caption || '')}" />
+      </div>`;
+  }).join('');
+  updateReportImagesCount();
+}
+
+function _rrPopulateModal(draft, isAiRefined = false) {
+  if (!draft || typeof draft !== 'object') return;
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v != null ? String(v) : '';
+  };
+  setVal('rr-checked-date', draft.checked_date || '');
+  setVal('rr-person-in-charge', draft.person_in_charge || 'NGUYENCONGCHINH');
+  setVal('rr-project-number', draft.project_number || '');
+  setVal('rr-manufacturer', draft.manufacturer || '');
+  setVal('rr-family', draft.family || '');
+  setVal('rr-mat-no', draft.mat_no || '');
+  setVal('rr-device-name', draft.device_name || '');
+  setVal('rr-serial-no', draft.serial_no || '');
+  setVal('rr-firmware-version', draft.firmware_version || '');
+  setVal('rr-mobile-number', draft.mobile_number || '');
+  setVal('rr-fault-code', draft.fault_code || '');
+  setVal('rr-fault-description', draft.fault_description || '');
+  setVal('rr-basic-info', draft.basic_info || '');
+  setVal('rr-detail-desc', draft.detail_desc || '');
+  setVal('rr-supply-power', draft.supply_power || '');
+  setVal('rr-repair-plan', draft.repair_plan || '');
+
+  _rrRenderMultimeterRows(draft.multimeter_rows || []);
+
+  const partsTbody = document.getElementById('rr-parts-tbody');
+  if (partsTbody) partsTbody.innerHTML = '';
+  const parts = Array.isArray(draft.part_list) && draft.part_list.length ? draft.part_list : [{}];
+  parts.forEach((p) => addReportPartRow(p));
+
+  const timeTbody = document.getElementById('rr-time-tbody');
+  if (timeTbody) timeTbody.innerHTML = '';
+  const times = Array.isArray(draft.time_records) && draft.time_records.length ? draft.time_records : [{}];
+  times.forEach((t) => addReportTimeRow(t));
+
+  renderReportImagesGrid(draft.images || []);
+
+  if (!isAiRefined) {
+    const savedCustom = String(draft.custom_filename || '').trim().replace(/\.docx$/i, '');
+    const fnInp = document.getElementById('rr-filename-input');
+    if (savedCustom && fnInp) {
+      _rrState.customFilenameManual = true;
+      fnInp.value = savedCustom;
+    } else {
+      _rrState.customFilenameManual = false;
+      if (fnInp) fnInp.value = '';
+    }
+  }
+  updateReportFilenamePreview();
+  requestAnimationFrame(_rrAutoResizeAll);
+  if (isAiRefined) _rrSetStatus('AI đã phân loại & chuốt nội dung', 'ai');
+}
+
+function collectRepairReportPayload() {
+  const val = (id) => String(document.getElementById(id)?.value || '').trim();
+  const multimeter_rows = Array.from(document.querySelectorAll('#rr-mm-tbody tr')).map((tr) => ({
+    area: tr.dataset.mmArea || '',
+    description: String(tr.querySelector('.rr-mm-desc')?.value || '').trim(),
+    result: String(tr.querySelector('.rr-mm-res')?.value || '').trim(),
+    abnormal_points: String(tr.querySelector('.rr-mm-abn')?.value || '').trim(),
+  }));
+  const part_list = Array.from(document.querySelectorAll('#rr-parts-tbody tr')).map((tr) => ({
+    partnumber: String(tr.querySelector('.rr-part-pn')?.value || '').trim(),
+    description: String(tr.querySelector('.rr-part-desc')?.value || '').trim(),
+    quantity: String(tr.querySelector('.rr-part-qty')?.value || '').trim(),
+    position_price: String(tr.querySelector('.rr-part-pos')?.value || '').trim(),
+  }));
+  const time_records = Array.from(document.querySelectorAll('#rr-time-tbody tr')).map((tr) => ({
+    date: String(tr.querySelector('.rr-time-date')?.value || '').trim(),
+    task_description: String(tr.querySelector('.rr-time-task')?.value || '').trim(),
+    hour: String(tr.querySelector('.rr-time-hour')?.value || '').trim(),
+    level: String(tr.querySelector('.rr-time-level')?.value || '').trim(),
+  }));
+  const images = Array.from(document.querySelectorAll('#rr-images-grid .rr-img-card')).map((card, idx) => {
+    const base = _rrState.images[idx] || {};
+    return {
+      attachment_id: base.attachment_id ?? null,
+      file_path: base.file_path || base.url || '',
+      url: base.url || base.file_path || '',
+      selected: Boolean(card.querySelector('.rr-img-check')?.checked),
+      caption: String(card.querySelector('.rr-img-cap')?.value || '').trim(),
+    };
+  });
+  const rawFn = _rrSanitizeFilePart(val('rr-filename-input').replace(/\.docx$/i, ''));
+  const custom_filename = _rrState.customFilenameManual && rawFn ? rawFn : '';
+  return {
+    custom_filename,
+    checked_date: val('rr-checked-date'),
+    person_in_charge: val('rr-person-in-charge') || 'NGUYENCONGCHINH',
+    project_number: val('rr-project-number'),
+    manufacturer: val('rr-manufacturer'),
+    family: val('rr-family'),
+    mat_no: val('rr-mat-no'),
+    device_name: val('rr-device-name'),
+    serial_no: val('rr-serial-no'),
+    firmware_version: val('rr-firmware-version'),
+    mobile_number: val('rr-mobile-number'),
+    fault_code: val('rr-fault-code'),
+    fault_description: String(document.getElementById('rr-fault-description')?.value || '').trim(),
+    basic_info: String(document.getElementById('rr-basic-info')?.value || '').trim(),
+    multimeter_rows,
+    detail_desc: String(document.getElementById('rr-detail-desc')?.value || '').trim(),
+    supply_power: String(document.getElementById('rr-supply-power')?.value || '').trim(),
+    repair_plan: String(document.getElementById('rr-repair-plan')?.value || '').trim(),
+    part_list,
+    time_records,
+    images,
+  };
+}
+
+async function openRepairReportModal(caseId) {
+  if (typeof _canExportRepairWord === 'function' && !_canExportRepairWord()) {
+    showToast('Tính năng xuất Word chỉ hỗ trợ trên Desktop NC38', 'info');
+    return;
+  }
+  if (typeof flushActiveRepairInlineEdit === 'function') {
+    await flushActiveRepairInlineEdit();
+  }
+  const modal = document.getElementById('repair-report-modal');
+  if (!modal) return;
+  const rc = (state.repairCases || []).find((x) => x.id === caseId);
+  _rrState.caseId = caseId;
+  document.getElementById('rr-case-id').value = caseId;
+  const titleEl = document.getElementById('rr-modal-title');
+  if (titleEl) {
+    titleEl.textContent = `XUẤT REPORT WORD · ${caseId}${rc?.brand_model ? ` — ${rc.brand_model}` : ''}`;
+  }
+  _rrSetStatus('Đang nạp nháp...', 'idle');
+  modal.classList.remove('hidden');
+
+  try {
+    const res = await fetch(`/api/repair-cases/${encodeURIComponent(caseId)}/report-draft`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Không thể tải dữ liệu nháp báo cáo');
+    }
+    const data = await res.json();
+    _rrPopulateModal(data.draft, false);
+    if (!data.template_found) {
+      _rrSetStatus('Thiếu file mẫu .docx', 'err');
+      showToast('Không tìm thấy file mẫu DRFXXX-NGUYENCONGCHINH.docx', 'error');
+    } else if (data.has_saved_meta) {
+      _rrSetStatus('Đã khôi phục bản nháp đã lưu', 'saved');
+    } else {
+      _rrSetStatus('Đã tự điền từ ca sửa chữa', 'idle');
+    }
+  } catch (err) {
+    _rrSetStatus('Lỗi tải nháp', 'err');
+    showToast(err.message || 'Lỗi tải dữ liệu báo cáo', 'error');
+  }
+}
+
+function closeRepairReportModal() {
+  if (typeof closeEnPopups === 'function') closeEnPopups();
+  document.getElementById('repair-report-modal')?.classList.add('hidden');
+}
+
+async function runRepairReportAiPrepare() {
+  if (_rrState.busy || !_rrState.caseId) return;
+  const btn = document.getElementById('rr-ai-prepare-btn');
+  const lang = document.getElementById('rr-lang-select')?.value || 'keep';
+  const currentDraft = collectRepairReportPayload();
+  const apiKey = window.MRLCoreStore?.getAiConfig?.()?.gemini_api_key || '';
+
+  _rrState.busy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${_RR_SVG_SPIN}<span>Đang phân tích bằng AI...</span>`;
+  }
+  _rrSetStatus('AI đang phân loại & chuốt câu...', 'busy');
+
+  try {
+    const res = await fetch(`/api/repair-cases/${encodeURIComponent(_rrState.caseId)}/report-ai-prepare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang, current_draft: currentDraft, api_key: apiKey }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'AI xử lý thất bại');
+    }
+    const data = await res.json();
+    _rrPopulateModal(data.draft, true);
+    showToast(`AI đã phân loại & chuốt báo cáo (${data.model || 'Gemini'})`, 'success');
+  } catch (err) {
+    _rrSetStatus('AI lỗi — giữ nguyên dữ liệu', 'err');
+    showToast(err.message || 'Không thể kết nối AI', 'error');
+  } finally {
+    _rrState.busy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${_RR_SVG_SPARK}<span>AI tự phân loại &amp; chuốt báo cáo</span>`;
+    }
+  }
+}
+
+async function runRepairReportAiBasicInfo() {
+  if (_rrState.busy || !_rrState.caseId) return;
+  const btn = document.getElementById('rr-ai-basic-btn');
+  const lang = document.getElementById('rr-lang-select')?.value || 'keep';
+  const currentDraft = collectRepairReportPayload();
+  const apiKey = window.MRLCoreStore?.getAiConfig?.()?.gemini_api_key || '';
+
+  _rrState.busy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${_RR_SVG_SPIN}<span>Đang tra cứu...</span>`;
+  }
+  _rrSetStatus('AI đang tóm tắt thông tin thiết bị...', 'busy');
+
+  try {
+    const res = await fetch(`/api/repair-cases/${encodeURIComponent(_rrState.caseId)}/report-ai-basic-info`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang, current_draft: currentDraft, api_key: apiKey }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'AI không tạo được thông tin thiết bị');
+    }
+    const data = await res.json();
+    const ta = document.getElementById('rr-basic-info');
+    if (ta && data.basic_info) {
+      ta.value = data.basic_info;
+      requestAnimationFrame(_rrAutoResizeAll);
+    }
+    _rrSetStatus('AI đã điền thông tin thiết bị', 'ai');
+    showToast(`Đã điền thông tin cơ bản thiết bị (${data.model || 'Gemini'})`, 'success');
+  } catch (err) {
+    _rrSetStatus('AI lỗi — giữ nguyên nội dung', 'err');
+    showToast(err.message || 'Không thể kết nối AI', 'error');
+  } finally {
+    _rrState.busy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${_RR_SVG_SPARK}<span>AI điền thông tin thiết bị</span>`;
+    }
+  }
+}
+
+async function saveRepairReportDraft() {
+  if (_rrState.busy || !_rrState.caseId) return;
+  const payload = collectRepairReportPayload();
+  const btn = document.getElementById('rr-save-draft-btn');
+  _rrState.busy = true;
+  if (btn) btn.disabled = true;
+  _rrSetStatus('Đang lưu nháp...', 'busy');
+  try {
+    const res = await fetch(`/api/repair-cases/${encodeURIComponent(_rrState.caseId)}/report-draft`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ report_meta: payload }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Lưu nháp báo cáo thất bại');
+    }
+    const data = await res.json();
+    const idx = (state.repairCases || []).findIndex((x) => x.id === _rrState.caseId);
+    if (idx >= 0) state.repairCases[idx].report_meta_json = data.report_meta_json || payload;
+    _rrSetStatus('Đã lưu nháp vào SQLite', 'saved');
+    showToast('Đã lưu nháp thông tin báo cáo', 'success');
+  } catch (err) {
+    _rrSetStatus('Lưu nháp lỗi', 'err');
+    showToast(err.message || 'Không thể lưu nháp', 'error');
+  } finally {
+    _rrState.busy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _rrExtractFilenameFromResponse(res, fallback) {
+  const xName = res.headers.get('X-Report-Filename');
+  if (xName) {
+    try { return decodeURIComponent(xName); } catch (_) { return xName; }
+  }
+  const cd = res.headers.get('Content-Disposition') || '';
+  const mStar = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  if (mStar) {
+    try { return decodeURIComponent(mStar[1]); } catch (_) { return mStar[1]; }
+  }
+  const mPlain = cd.match(/filename="([^"]+)"/i);
+  return mPlain ? mPlain[1] : fallback;
+}
+
+async function exportRepairReportWord() {
+  if (_rrState.busy || !_rrState.caseId) return;
+  const payload = collectRepairReportPayload();
+  const btn = document.getElementById('rr-export-word-btn');
+  _rrState.busy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${_RR_SVG_SPIN}<span>Đang tạo file Word...</span>`;
+  }
+  _rrSetStatus('Đang xuất file .docx...', 'busy');
+
+  try {
+    const res = await fetch(`/api/repair-cases/${encodeURIComponent(_rrState.caseId)}/export-word`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ report_meta: payload }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Xuất file Word thất bại');
+    }
+    const blob = await res.blob();
+    const rawInpName = _rrSanitizeFilePart(String(document.getElementById('rr-filename-input')?.value || '').replace(/\.docx$/i, ''));
+    const fallbackName = `${rawInpName || _rrComputeAutoBaseFilename()}.docx`;
+    const fileName = _rrExtractFilenameFromResponse(res, fallbackName);
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 1000);
+
+    const idx = (state.repairCases || []).findIndex((x) => x.id === _rrState.caseId);
+    if (idx >= 0) state.repairCases[idx].report_meta_json = payload;
+    _rrSetStatus(`Đã xuất ${fileName}`, 'saved');
+    showToast(`Đã xuất file Word: ${fileName}`, 'success');
+  } catch (err) {
+    _rrSetStatus('Xuất Word lỗi', 'err');
+    showToast(err.message || 'Không thể xuất file Word', 'error');
+  } finally {
+    _rrState.busy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `${_RR_SVG_DL}<span>Tải file Word (.docx)</span>`;
+    }
+  }
+}
+
+document.getElementById('repair-report-modal')?.addEventListener('click', (e) => {
+  if (e.target?.id === 'repair-report-modal') closeRepairReportModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const rm = document.getElementById('repair-report-modal');
+    if (rm && !rm.classList.contains('hidden')) {
+      if (typeof isEnPopupOpen === 'function' && isEnPopupOpen()) {
+        if (typeof closeEnPopups === 'function') closeEnPopups();
+        return;
+      }
+      closeRepairReportModal();
+    }
+  }
+});
+document.getElementById('rr-modal-body')?.addEventListener('keydown', (e) => {
+  if (['Shift', 'Control', 'Alt', 'Meta', 'Escape'].includes(e.key)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') return;
+  if (typeof closeEnPopups === 'function') closeEnPopups();
+});
+document.getElementById('rr-modal-body')?.addEventListener('scroll', () => {
+  if (typeof closeEnPopups === 'function') closeEnPopups();
+}, { passive: true });
+document.getElementById('rr-modal-body')?.addEventListener('input', (e) => {
+  const ta = e.target;
+  if (ta && ta.classList.contains('rr-auto-ta')) {
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.max(46, ta.scrollHeight + 4)}px`;
+  }
 });

@@ -3,8 +3,8 @@
 // ---------------------------------------------------------------------------
 function applyBootstrapData(data, preserveSelection = true) {
   state.metadata = data.metadata || {};
-  state.repairCases = data.repair_cases || [];
-  state.knowledgeItems = data.knowledge_items || [];
+  state.repairCases = sortRecordsNewestFirst(data.repair_cases || []);
+  state.knowledgeItems = sortRecordsNewestFirst(data.knowledge_items || []);
   state.plcNotes = data.plc_notes || [];
   state.networkNotes = data.network_notes || [];
   state.scratchpads = data.scratchpads || state.scratchpads || {};
@@ -101,10 +101,10 @@ const WORKSPACE_META = {
   },
   english: {
     brand: 'ENG',
-    sub: 'OPENQUIZ AI v2',
-    statsTitle: 'TIẾN ĐỘ TIẾNG ANH SRS',
+    sub: 'LỘ TRÌNH PHẢN XẠ',
+    statsTitle: 'TIẾN ĐỘ LỘ TRÌNH ENG',
     defaultTab: 'en-quiz',
-    allowedTabs: ['en-quiz', 'en-coach', 'en-reading', 'en-vocab-bank', 'en-ingest', 'flashcards', 'scratchpad'],
+    allowedTabs: ['en-quiz', 'en-vocab-bank'],
   },
 };
 
@@ -119,7 +119,8 @@ function _countStatus(arr) {
 }
 
 function computeClientSrsCounts(cards) {
-  const list = Array.isArray(cards) ? cards : [];
+  const all = Array.isArray(cards) ? cards : [];
+  const list = all.filter((c) => (typeof isRoadmapCard === 'function' ? isRoadmapCard(c) : false));
   const nowStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
   let due_now = 0, learning = 0, newCnt = 0, review = 0, mastered = 0;
   list.forEach((c) => {
@@ -131,7 +132,17 @@ function computeClientSrsCounts(cards) {
     else newCnt += 1;
     if ((st === 'learning' || st === 'review') && (!nxt || nxt <= nowStr)) due_now += 1;
   });
-  return { total: list.length, due_now, learning, new: newCnt, review, mastered };
+  return {
+    total: list.length,
+    due_now,
+    learning,
+    new: newCnt,
+    review,
+    mastered,
+    roadmap_total: list.length,
+    legacy_total: all.length - list.length,
+    all_total: all.length,
+  };
 }
 
 function renderStreakBadges() {
@@ -182,20 +193,28 @@ function computeWorkspaceStats() {
   state.networkNotes.forEach((n) => { network.protoCounts[n.protocol] = (network.protoCounts[n.protocol] || 0) + 1; });
 
   const cards = state.englishCards && state.englishCards.length ? state.englishCards : (state.englishVocab || []);
-  const srs = state.englishCards && state.englishCards.length ? computeClientSrsCounts(state.englishCards) : (state.srsCounts || { total: cards.length, due_now: 0, learning: 0, new: cards.length, review: 0, mastered: 0 });
+  const roadmapCards = cards.filter((c) => (typeof isRoadmapCard === 'function' ? isRoadmapCard(c) : false));
+  const legacyCards = cards.filter((c) => !(typeof isRoadmapCard === 'function' ? isRoadmapCard(c) : false));
+  const srs = state.englishCards && state.englishCards.length
+    ? computeClientSrsCounts(state.englishCards)
+    : { total: roadmapCards.length, due_now: 0, learning: 0, new: roadmapCards.length, review: 0, mastered: 0, roadmap_total: roadmapCards.length, legacy_total: legacyCards.length, all_total: cards.length };
+  const roadmapMastered = roadmapCards.filter((c) => (typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered')).length;
   const english = {
-    total: cards.length,
-    mastered: srs.mastered,
+    total: roadmapCards.length,
+    mastered: roadmapMastered,
     review: srs.learning + srs.review,
     researching: srs.new,
     unclassified: 0,
     srs,
+    roadmapTotal: roadmapCards.length,
+    roadmapMastered,
+    legacyCount: legacyCards.length,
     vocabCount: cards.length,
     quizCount: (state.englishQuizzes || []).filter((q) => q.quiz_type !== 'translate').length,
     combatCount: (state.englishCombatDrills || []).length || (state.englishQuizzes || []).filter((q) => q.quiz_type === 'translate').length,
     catCounts: {},
   };
-  cards.forEach((v) => {
+  legacyCards.forEach((v) => {
     english.catCounts[v.category] = (english.catCounts[v.category] || 0) + 1;
   });
 
@@ -363,42 +382,33 @@ function renderPortalScreen() {
       <div class="portal-card-head">
         <div class="portal-idx-row">
           <span class="portal-idx">04 // ENGLISH</span>
-          <span class="portal-badge">${stats.english.vocabCount} ${isEn ? 'SRS cards' : 'thẻ SRS'}</span>
+          <span class="portal-badge">${stats.english.roadmapTotal} ${isEn ? 'roadmap' : 'câu lộ trình'}</span>
         </div>
-        <h2 class="portal-title">${isEn ? 'Technical English & Quiz' : 'Tiếng Anh Kỹ thuật & OpenQuiz'}</h2>
-        <p class="portal-desc">${isEn ? 'Active output & instant correction: SM-2 Spaced Repetition, 1-on-1 Combat Translation & Speaking Drill, Contextual Manual Reading, and 1-Click AI Auto-Fill.' : 'Học từ nào nói từ đó - Sai đến đâu sửa đến đó: Lặp lại ngắt quãng SM-2, Thực chiến dịch câu & phản xạ phỏng vấn, Đọc hiểu Manual và Tự động điền từ bằng AI.'}</p>
+        <h2 class="portal-title">${isEn ? 'Daily Reflex Roadmap' : 'Lộ trình Phản xạ Tiếng Anh'}</h2>
+        <p class="portal-desc">${isEn ? 'Focused daily listening & speaking reflex pipeline (Step A Audio 2s, Step B Combat 3s, Step C Slot Swap) separated from the 57-term technical dictionary.' : 'Học tập trung theo từng Ngày (Bước A Nghe 2s -> Bước B Nói 3s -> Bước C Thay biến số), tách ly hoàn toàn khỏi kho từ điển tra cứu MRL/PLC/NET.'}</p>
       </div>
       <div class="portal-stats">
-        <div class="portal-stat-row"><span>${isEn ? 'Cards Due Today' : 'Thẻ cần ôn hôm nay'}</span><b class="portal-due-val">${stats.english.srs.due_now}</b></div>
-        <div class="portal-stat-row"><span>${isEn ? 'Vocab & Lexical Chunks' : 'Kho Từ vựng & Lexical Chunks'}</span><b>${stats.english.vocabCount}</b></div>
-        <div class="portal-stat-row"><span>${isEn ? 'Combat Translation & Drills' : 'Bài tập Thực chiến Dịch & Nói'}</span><b>${stats.english.combatCount}</b></div>
+        <div class="portal-stat-row"><span>${isEn ? 'Roadmap Due Today' : 'Bài cũ đến hạn (Lộ trình)'}</span><b class="portal-due-val">${stats.english.srs.due_now}</b></div>
+        <div class="portal-stat-row"><span>${isEn ? 'Roadmap Progress' : 'Đã thuộc lộ trình'}</span><b>${stats.english.roadmapMastered} / ${stats.english.roadmapTotal}</b></div>
+        <div class="portal-stat-row"><span>${isEn ? 'Legacy Dictionary (GB EN)' : 'Từ điển kỹ thuật (GB EN)'}</span><b>${stats.english.legacyCount}</b></div>
         <div class="portal-led-bar">
-          <span class="portal-led-item"><span class="led led-mastered"></span>${isEn ? 'Mastered' : 'Đã thuộc'} <b>${stats.english.mastered}</b></span>
-          <span class="portal-led-item"><span class="led led-review"></span>${isEn ? 'Due' : 'Cần ôn'} <b>${stats.english.srs.due_now}</b></span>
-          <span class="portal-led-item"><span class="led led-researching"></span>${isEn ? 'New' : 'Từ mới'} <b>${stats.english.srs.new}</b></span>
+          <span class="portal-led-item"><span class="led led-mastered"></span>${isEn ? 'Mastered' : 'Đã thuộc'} <b>${stats.english.roadmapMastered}</b></span>
+          <span class="portal-led-item"><span class="led led-review"></span>${isEn ? 'Due' : 'Đến hạn'} <b>${stats.english.srs.due_now}</b></span>
+          <span class="portal-led-item"><span class="led led-researching"></span>${isEn ? 'New' : 'Câu mới'} <b>${stats.english.srs.new}</b></span>
         </div>
       </div>
       <div class="portal-links">
-        <div class="portal-links-lbl">${isEn ? 'ENGLISH HUB MODULES' : 'NỘI DUNG BÊN TRONG ENGLISH'}</div>
+        <div class="portal-links-lbl">${isEn ? 'ENGLISH MODULES' : 'NỘI DUNG BÊN TRONG ENG'}</div>
         <button type="button" class="portal-link-btn" onclick="enterWorkspace('english', 'en-quiz')">
-          <span class="lk-left"><span class="lk-idx">01</span><span>${isEn ? 'Multi-Mode SRS Study' : 'Ôn tập SRS Đa chế độ'}</span></span><span class="lk-cnt">${stats.english.srs.due_now} ${isEn ? 'due' : 'thẻ'}</span>
-        </button>
-        <button type="button" class="portal-link-btn" onclick="enterWorkspace('english', 'en-coach', { coachMode: 'speaking' })">
-          <span class="lk-left"><span class="lk-idx">02</span><span>${isEn ? 'Combat Translation & Speaking' : 'Thực chiến Dịch & Phản xạ Nói'}</span></span><span class="lk-cnt">${stats.english.combatCount}</span>
-        </button>
-        <button type="button" class="portal-link-btn" onclick="enterWorkspace('english', 'en-coach', { coachMode: 'reading' })">
-          <span class="lk-left"><span class="lk-idx">03</span><span>${isEn ? 'AI Manual Reading & Quiz' : 'Đọc hiểu Manual & Tạo đề AI'}</span></span><span class="lk-cnt">AI</span>
+          <span class="lk-left"><span class="lk-idx">01</span><span>${isEn ? 'Daily Roadmap (A / B / C)' : 'Lộ trình theo Ngày (A / B / C)'}</span></span><span class="lk-cnt">${stats.english.roadmapTotal}</span>
         </button>
         <button type="button" class="portal-link-btn" onclick="enterWorkspace('english', 'en-vocab-bank')">
-          <span class="lk-left"><span class="lk-idx">04</span><span>${isEn ? 'Vocab Bank & Lexical Chunks' : 'Kho Từ vựng & Lexical Chunks'}</span></span><span class="lk-cnt">${stats.english.vocabCount}</span>
-        </button>
-        <button type="button" class="portal-link-btn" onclick="enterWorkspace('english', 'en-vocab-bank', { openIngest: 'magic' })">
-          <span class="lk-left"><span class="lk-idx">05</span><span>${isEn ? '1-Click AI Fill & MRL Scanner' : 'Tự động Điền từ & Quét Kho MRL'}</span></span><span class="lk-cnt">${isEn ? '+Add' : '+Nạp'}</span>
+          <span class="lk-left"><span class="lk-idx">02</span><span>${isEn ? 'Dictionary & Legacy Terms' : 'Từ điển & Kho từ cũ'}</span></span><span class="lk-cnt">${stats.english.legacyCount}</span>
         </button>
       </div>
       <div class="portal-card-foot">
-        <button type="button" class="btn btn-indigo portal-enter-btn" onclick="enterWorkspace('english', 'en-quiz')">${isEn ? 'OPEN ENGLISH HUB →' : 'VÀO PHÂN HỆ ENGLISH →'}</button>
-        <button type="button" class="btn" onclick="openEnVocabEditorModal()">${isEn ? '+ Add Card / Chunk' : '+ Thêm Từ / Chunk'}</button>
+        <button type="button" class="btn btn-indigo portal-enter-btn" onclick="enterWorkspace('english', 'en-quiz')">${isEn ? 'OPEN ROADMAP →' : 'VÀO LỘ TRÌNH NGÀY →'}</button>
+        <button type="button" class="btn" onclick="enterWorkspace('english', 'en-quiz'); setTimeout(() => { if (typeof openRoadmapImportModal === 'function') openRoadmapImportModal(); }, 60);">${isEn ? '+ Import Day' : '+ Nạp Ngày mới'}</button>
       </div>
     </article>`;
   renderStreakBadges();
@@ -469,6 +479,17 @@ function saveWorkspaceMemory(ws) {
       cardFlipped: state.openQuiz.cardFlipped,
       categoryFilter: state.openQuiz.categoryFilter,
       index: state.openQuiz.index,
+    };
+    mem.enRoadmapState = {
+      view: state.enRoadmap.view,
+      sessionScope: state.enRoadmap.sessionScope,
+      sessionDayKey: state.enRoadmap.sessionDayKey,
+      sessionStep: state.enRoadmap.sessionStep,
+      cardIdx: state.enRoadmap.cardIdx,
+      dueCardIds: [...(state.enRoadmap.dueCardIds || [])],
+      listDayKey: state.enRoadmap.listDayKey,
+      stepDone: Boolean(state.enRoadmap.stepDone),
+      weakCardIds: [...(state.enRoadmap.weakCardIds || [])],
     };
   }
 
@@ -550,6 +571,9 @@ function _restoreWorkspaceMemoryFields(ws, mem, opts = {}) {
     if (mem.enCoachMode && opts.coachMode === undefined) state.enCoach.mode = mem.enCoachMode;
     if (mem.enQuizState) {
       Object.assign(state.openQuiz, mem.enQuizState);
+    }
+    if (mem.enRoadmapState) {
+      Object.assign(state.enRoadmap, mem.enRoadmapState);
     }
   }
   _applyWorkspaceFilterDom(ws);
@@ -739,6 +763,7 @@ function goNavForward() {
 
 function openPortalScreen() {
   _flushInlineSectionOnLeave(false);
+  if (typeof cleanupReflexSession === 'function') cleanupReflexSession({ preserveRoadmapPosition: true });
   if (state.activeWorkspace) saveWorkspaceMemory(state.activeWorkspace);
   state.activeWorkspace = null;
   document.body.classList.remove('ws-english');
@@ -776,9 +801,8 @@ function enterWorkspace(ws, tabName = null, opts = {}) {
     resolvedTab = meta.defaultTab;
   }
 
-  if (resolvedTab === 'en-reading') {
-    state.enCoach.mode = 'reading';
-    resolvedTab = 'en-coach';
+  if (resolvedTab === 'en-reading' || resolvedTab === 'en-coach') {
+    resolvedTab = 'en-quiz';
   } else if (resolvedTab === 'en-ingest') {
     state.enIngest.drawerOpen = true;
     resolvedTab = 'en-vocab-bank';
@@ -957,13 +981,10 @@ function renderSidebarForWorkspace() {
   } else {
     navEl.innerHTML = `
       <button id="tab-btn-en-quiz" class="nav-item nav-tab-btn" onclick="switchTab('en-quiz')">
-        <span class="nav-idx">01</span><span>Học hôm nay (SRS &amp; 4 Chế độ)</span><span class="nav-count">${stats.english.srs.due_now}</span>
-      </button>
-      <button id="tab-btn-en-coach" class="nav-item nav-tab-btn" onclick="switchTab('en-coach')">
-        <span class="nav-idx">02</span><span>Phòng Thực Chiến (Nói, Dịch &amp; Đọc)</span><span class="nav-count">${stats.english.combatCount}</span>
+        <span class="nav-idx">01</span><span>Lộ trình theo Ngày</span><span class="nav-count">${stats.english.srs.due_now}</span>
       </button>
       <button id="tab-btn-en-vocab-bank" class="nav-item nav-tab-btn" onclick="switchTab('en-vocab-bank')">
-        <span class="nav-idx">03</span><span>Kho Từ &amp; Nạp Từ AI (Magic Fill)</span><span class="nav-count">${stats.english.vocabCount}</span>
+        <span class="nav-idx">02</span><span>Từ điển &amp; Kho từ cũ</span><span class="nav-count">${stats.english.legacyCount}</span>
       </button>`;
     actEl.innerHTML = '';
     if (typeof _syncAiKeyButtons === 'function') _syncAiKeyButtons();
@@ -1030,9 +1051,10 @@ function renderHeaderStats() {
   } else {
     s = stats.english;
     rowsHtml = `
+      <div class="stat-row"><span>Câu lộ trình</span><b>${s.roadmapTotal}</b></div>
       <div class="stat-row"><span>Cần ôn hôm nay</span><b style="color:#F59E0B;">${s.srs.due_now}</b></div>
-      <div class="stat-row"><span>Đang học / Từ mới</span><b>${s.srs.learning} / ${s.srs.new}</b></div>
-      <div class="stat-row"><span>Tình huống thực chiến</span><b>${s.combatCount}</b></div>`;
+      <div class="stat-row"><span>Đã thuộc lộ trình</span><b style="color:#10B981;">${s.roadmapMastered}</b></div>
+      <div class="stat-row"><span>Từ điển GB EN</span><b>${s.legacyCount}</b></div>`;
   }
 
   document.getElementById('header-metrics').innerHTML = `
@@ -1054,12 +1076,14 @@ function applyTabVisibility() {
 }
 function switchTab(tabName, opts = {}) {
   _flushInlineSectionOnLeave(false);
+  if (state.activeTab === 'en-quiz' && tabName !== 'en-quiz' && typeof cleanupReflexSession === 'function') {
+    cleanupReflexSession({ preserveRoadmapPosition: true });
+  }
   if (state.activeWorkspace && !opts._fromEnterWorkspace) {
     saveWorkspaceMemory(state.activeWorkspace);
   }
-  if (tabName === 'en-reading') {
-    state.enCoach.mode = 'reading';
-    tabName = 'en-coach';
+  if (tabName === 'en-reading' || tabName === 'en-coach') {
+    tabName = 'en-quiz';
   } else if (tabName === 'en-ingest') {
     state.enIngest.drawerOpen = true;
     tabName = 'en-vocab-bank';

@@ -1,5 +1,5 @@
-/* NC38 PWA Service Worker — Network-First OTA Auto-Update (20261124031450) */
-const CACHE_NAME = 'mrl-pwa-20261124031450';
+/* NC38 PWA Service Worker — Network-First OTA Auto-Update (20261207030817) */
+const CACHE_NAME = 'mrl-pwa-20261207030817';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -19,8 +19,10 @@ const CORE_SHELL = [
   './static/js/06-reference.js',
   './static/js/07-flashcards.js',
   './static/js/08-data.js',
+  './static/js/tts-service.js',
   './static/js/09-english.js',
   './static/js/10-english-hub.js',
+  './static/js/11-english-reflex.js',
   './static/js/mobile_shell.js',
   './static/icons/icon-nc-192.png',
   './static/icons/icon-nc-512.png',

@@ -1468,21 +1468,29 @@ function toggleEnMode() {
   );
 }
 
-let _cachedEnVoices = [];
-if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-  const _refreshVoices = () => {
-    try { _cachedEnVoices = window.speechSynthesis.getVoices() || []; } catch (_) {}
-  };
-  _refreshVoices();
-  try { window.speechSynthesis.addEventListener?.('voiceschanged', _refreshVoices); } catch (_) {}
-}
-
-function speakEnglishText(text, rate = 0.94) {
+function speakEnglishText(text, rate) {
   const clean = String(text || '')
     .replace(/[()[\]]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!clean) return;
+  if (typeof window !== 'undefined' && window.ttsService && typeof window.ttsService.speak === 'function') {
+    const resolvedRate = rate !== undefined && rate !== null && rate !== ''
+      ? Number(rate)
+      : window.ttsService.getRate();
+    const ok = window.ttsService.speak(clean, {
+      rate: resolvedRate,
+      onError: () => {
+        if (!('speechSynthesis' in window)) {
+          showToast('Trình duyệt không hỗ trợ đọc giọng nói TTS', 'info');
+        }
+      },
+    });
+    if (!ok && !('speechSynthesis' in window)) {
+      showToast('SpeechSynthesis is not available in this browser', 'info');
+    }
+    return;
+  }
   if (!('speechSynthesis' in window)) {
     showToast('SpeechSynthesis is not available in this browser', 'info');
     return;
@@ -1493,14 +1501,8 @@ function speakEnglishText(text, rate = 0.94) {
       try { window.speechSynthesis.resume(); } catch (_) {}
     }
     const utter = new SpeechSynthesisUtterance(clean);
-    const voices = (window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : []) || [];
-    const pool = voices.length ? voices : _cachedEnVoices;
-    const enVoice = pool.find((v) => /^en-US/i.test(v.lang))
-      || pool.find((v) => /^en-GB/i.test(v.lang))
-      || pool.find((v) => /^en/i.test(v.lang));
-    if (enVoice) utter.voice = enVoice;
-    utter.lang = enVoice?.lang || 'en-US';
-    utter.rate = Math.max(0.5, Math.min(1.5, Number(rate) || 0.94));
+    utter.lang = 'en-IN';
+    utter.rate = Math.max(0.5, Math.min(1.6, Number(rate) || 1.0));
     utter.pitch = 1.0;
     window.speechSynthesis.speak(utter);
   } catch (err) {
@@ -2308,13 +2310,46 @@ function buildEnVocabFlashcards(mode = 'en_vocab', ws = 'plc', catFilter = 'ALL'
 
 // ---- Global Listeners: Bidirectional Selection Translate + Hover Term Tooltip ----
 document.addEventListener('mouseup', (e) => {
-  if (e.button !== 0 || (!state.enMode && state.appLang !== 'en')) return;
+  if (e.button !== 0) return;
   const target = e.target;
   if (!target?.closest) return;
-  if (target.closest('#en-selection-popover, #en-hover-tip, #ctx-menu, .overlay:not(.hidden)')) return;
+  const inReportModal = Boolean(target.closest('#repair-report-modal'));
+  if (!inReportModal && !state.enMode && state.appLang !== 'en') return;
+  if (target.closest('#en-selection-popover, #en-hover-tip, #ctx-menu')) return;
+  if (target.closest('.overlay:not(.hidden):not(#repair-report-modal)')) return;
 
   const clientX = e.clientX;
   const clientY = e.clientY;
+
+  if (inReportModal) {
+    if (target.closest('select, button')) return;
+    const field = target.closest('textarea, input[type="text"], input:not([type])')
+      || (document.activeElement?.closest?.('#repair-report-modal textarea, #repair-report-modal input[type="text"], #repair-report-modal input:not([type])') || null);
+    setTimeout(() => {
+      if (field && typeof field.selectionStart === 'number' && typeof field.selectionEnd === 'number' && field.selectionEnd > field.selectionStart) {
+        const clean = String(field.value.slice(field.selectionStart, field.selectionEnd) || '').replace(/\s+/g, ' ').trim();
+        if (clean.length >= 2 && clean.length <= 1500 && /[\p{L}\p{N}]/u.test(clean)) {
+          const anchorRect = { left: clientX, right: clientX + 10, top: clientY, bottom: clientY + 18 };
+          const srcRef = document.getElementById('rr-case-id')?.value || _activeRecordContextId() || 'REPORT';
+          openSelectionTranslatorForText(clean, anchorRect, srcRef, 'auto');
+        }
+        return;
+      }
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (!sel || sel.isCollapsed) return;
+      const clean = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+      if (clean.length < 2 || clean.length > 1500 || !/[\p{L}\p{N}]/u.test(clean)) return;
+      const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+      const anc = range?.commonAncestorContainer;
+      const ancEl = anc && (anc.nodeType === 1 ? anc : anc.parentElement);
+      if (!ancEl || !ancEl.closest?.('#repair-report-modal')) return;
+      const r = range.getBoundingClientRect();
+      const anchorRect = (r && (r.width > 0 || r.height > 0)) ? r : { left: clientX, right: clientX + 10, top: clientY, bottom: clientY + 18 };
+      const srcRef = document.getElementById('rr-case-id')?.value || _activeRecordContextId() || 'REPORT';
+      openSelectionTranslatorForText(clean, anchorRect, srcRef, 'auto');
+    }, 25);
+    return;
+  }
 
   // Hỗ trợ bôi đen trực tiếp từ mới bên trong Vở Nháp Đọc Manual (#scratchpad-textarea)
   if (target.id === 'scratchpad-textarea' || target.id === 'pane2-scratchpad-textarea') {

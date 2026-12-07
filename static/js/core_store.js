@@ -320,16 +320,69 @@
     return [mapped, STATUS_LABELS[mapped]];
   }
 
+  const _RM_TAG_RE = /(?:tuần|tuan|ngày|ngay|week|day|\bw\d+|\bd\d+)/i;
+  const _RM_ID_RE = /^(?:lmw_|w\d+_d\d+)/i;
+  const _RM_WK_DAY_RE = /(?:tuần|tuan|week|w)\s*(\d+)[^0-9]{0,12}(?:ngày|ngay|day|d)\s*(\d+)/i;
+  const _RM_ID_WK_DAY_RE = /(?:^|_)w(\d+)_d(\d+)/i;
+  const _RM_DAY_ONLY_RE = /(?:ngày|ngay|day)\s*(\d+)/i;
+
+  function _isRoadmapCardJS(card) {
+    if (!card || typeof card !== 'object') return false;
+    if (card.is_roadmap === true) return true;
+    if (String(card.track || '').trim().toLowerCase() === 'roadmap') return true;
+    if (String(card.lesson_day || '').trim()) return true;
+    const cid = String(card.id || '').trim();
+    if (_RM_ID_RE.test(cid)) return true;
+    const tag = String(card.tag || '').trim();
+    if (tag && _RM_TAG_RE.test(tag) && !/^ENG-\d+$/i.test(cid)) return true;
+    return false;
+  }
+
+  function _getRoadmapDayKeyJS(card) {
+    if (!card || typeof card !== 'object') return '';
+    const ld = String(card.lesson_day || '').trim();
+    if (ld) {
+      const m = ld.match(_RM_WK_DAY_RE);
+      return m ? `Tuần ${Number(m[1])} - Ngày ${Number(m[2])}` : ld;
+    }
+    const tag = String(card.tag || '').trim();
+    if (tag) {
+      const m = tag.match(_RM_WK_DAY_RE);
+      if (m) return `Tuần ${Number(m[1])} - Ngày ${Number(m[2])}`;
+    }
+    const cid = String(card.id || '').trim();
+    const mid = cid.match(_RM_ID_WK_DAY_RE);
+    if (mid) return `Tuần ${Number(mid[1])} - Ngày ${Number(mid[2])}`;
+    if (tag && _RM_DAY_ONLY_RE.test(tag)) return tag;
+    if (tag) return tag;
+    return 'Lộ trình chung';
+  }
+
   function _computeSrsCounts(cards) {
     const nowMs = Date.now();
-    const counts = { due_now: 0, new: 0, learning: 0, review: 0, mastered: 0, total: (cards || []).length };
-    (cards || []).forEach((c) => {
+    const allCards = Array.isArray(cards) ? cards : [];
+    const roadmapCards = [];
+    allCards.forEach((c) => {
+      const st = c.srs_stage || 'new';
+      const nxtMs = parseTs(c.next_review_at);
+      c.is_due = (st === 'learning' || st === 'review') && (!nxtMs || nxtMs <= nowMs);
+      if (_isRoadmapCardJS(c)) roadmapCards.push(c);
+    });
+    const counts = {
+      due_now: 0,
+      new: 0,
+      learning: 0,
+      review: 0,
+      mastered: 0,
+      total: roadmapCards.length,
+      roadmap_total: roadmapCards.length,
+      legacy_total: allCards.length - roadmapCards.length,
+      all_total: allCards.length,
+    };
+    roadmapCards.forEach((c) => {
       const st = c.srs_stage || 'new';
       counts[st] = (counts[st] || 0) + 1;
-      const nxtMs = parseTs(c.next_review_at);
-      const isDue = st === 'learning' || (st === 'review' && (!nxtMs || nxtMs <= nowMs));
-      c.is_due = isDue;
-      if (isDue) counts.due_now += 1;
+      if (c.is_due) counts.due_now += 1;
     });
     return counts;
   }
@@ -389,6 +442,71 @@
       goal_reached: todayDone >= dailyGoal,
       week_days: weekDays,
     };
+  }
+
+  const _AUDIO_KEY_RE = /(audio|blob|recording|object_?url|base64_audio)/i;
+
+  function _normalizeEnglishCardExtendedJS(raw) {
+    if (!raw || typeof raw !== 'object') raw = {};
+    const rawType = String(raw.card_type || '').trim().toLowerCase();
+    const card_type = rawType === 'slot_swap' ? 'slot_swap' : 'chunk';
+    let kwSrc = raw.keywords;
+    if (kwSrc === undefined && raw.keywords_json !== undefined) {
+      if (typeof raw.keywords_json === 'string') {
+        try { kwSrc = JSON.parse(raw.keywords_json); } catch (_) { kwSrc = []; }
+      } else kwSrc = raw.keywords_json;
+    }
+    const keywords = Array.isArray(kwSrc)
+      ? kwSrc.map((k) => String(k || '').trim()).filter(Boolean)
+      : [];
+
+    let slSrc = raw.slots !== undefined ? raw.slots : raw.slot_swaps;
+    if (slSrc === undefined && raw.slots_json !== undefined) {
+      if (typeof raw.slots_json === 'string') {
+        try { slSrc = JSON.parse(raw.slots_json); } catch (_) { slSrc = []; }
+      } else slSrc = raw.slots_json;
+    }
+    const slots = [];
+    if (Array.isArray(slSrc)) {
+      slSrc.forEach((s) => {
+        if (s && typeof s === 'object' && !Array.isArray(s)) {
+          const clean = {};
+          Object.entries(s).forEach(([k, v]) => {
+            const ks = String(k || '').trim();
+            if (ks) clean[ks] = String(v ?? '').trim();
+          });
+          if (Object.keys(clean).length) slots.push(clean);
+        }
+      });
+    }
+    const isRoadmap = _isRoadmapCardJS(raw);
+    const track = isRoadmap ? 'roadmap' : String(raw.track || '').trim();
+    const lesson_day = isRoadmap ? _getRoadmapDayKeyJS(raw) : '';
+    return {
+      tag: String(raw.tag || '').trim(),
+      card_type,
+      situation_vi: String(raw.situation_vi || '').trim(),
+      chunk_en: String(raw.chunk_en || '').trim(),
+      visual_cue: String(raw.visual_cue || '').trim(),
+      phonetic_alert: String(raw.phonetic_alert || '').trim(),
+      keywords,
+      slots,
+      track,
+      lesson_day,
+      is_roadmap: isRoadmap,
+    };
+  }
+
+  function _sanitizeEnglishCardForPersist(raw) {
+    if (!raw || typeof raw !== 'object') return raw;
+    const out = {};
+    Object.keys(raw).forEach((k) => {
+      if (String(k).startsWith('_') || _AUDIO_KEY_RE.test(String(k))) return;
+      if (k === 'keywords_json' || k === 'slots_json') return;
+      out[k] = raw[k];
+    });
+    const ext = _normalizeEnglishCardExtendedJS(raw);
+    return { ...out, ...ext };
   }
 
   function _refreshDerivedFields(snap) {
@@ -452,6 +570,7 @@
       component_tags: Object.values(compMap).sort((a, b) => b.total - a.total || a.tag.localeCompare(b.tag)),
       fault_codes: Object.values(faultMap).sort((a, b) => b.total - a.total || a.tag.localeCompare(b.tag)),
     };
+    snap.english_cards = (snap.english_cards || []).map((c) => _sanitizeEnglishCardForPersist(c));
     snap.srs_counts = _computeSrsCounts(snap.english_cards || []);
     snap.english_streak = _computeStreakSummary(snap.english_streak_logs || []);
 
@@ -3103,31 +3222,76 @@
       });
     }
     if (p === '/api/english/cards' && m === 'POST') {
-      const id = (body.id || '').trim() || _nextSeqId(snap.english_cards, 'ENG');
-      const card = {
-        id,
-        term: body.term || '',
-        ipa: body.ipa || '',
-        word_class: body.word_class || 'Noun',
-        category: body.category || 'PLC & Tự động hóa',
-        meaning_vi: body.meaning_vi || '',
-        collocations: body.collocations || '',
-        example_en: body.example_en || '',
-        example_vi: body.example_vi || '',
-        linked_record_id: body.linked_record_id || '',
-        srs_stage: body.srs_stage || 'new',
-        interval_days: 0,
-        ease_factor: 2.5,
-        repetitions: 0,
-        next_review_at: '',
-        last_reviewed_at: '',
-        created_at: utcNowIso(),
-        updated_at: utcNowIso(),
-      };
-      delete snap.tombstones[`english_card:${id}`];
-      snap.english_cards.unshift(card);
+      const ext = _normalizeEnglishCardExtendedJS(body);
+      const chunkEnVal = ext.chunk_en;
+      const sitViVal = ext.situation_vi;
+      const term = String(body.term || '').trim() || chunkEnVal;
+      const meaningVi = String(body.meaning_vi || '').trim() || sitViVal;
+      if (!term || !meaningVi) {
+        return _jsonResponse({ detail: 'Thiếu term/chunk_en hoặc meaning_vi/situation_vi' }, 422);
+      }
+      snap.english_cards = snap.english_cards || [];
+      const explicitId = String(body.id || '').trim();
+      let existingIdx = explicitId ? snap.english_cards.findIndex((c) => String(c.id) === explicitId) : -1;
+      if (existingIdx < 0) {
+        existingIdx = snap.english_cards.findIndex((c) => String(c.term || '').trim().toLowerCase() === term.toLowerCase());
+      }
+      let card;
+      if (existingIdx >= 0) {
+        const prev = _sanitizeEnglishCardForPersist(snap.english_cards[existingIdx]);
+        card = _sanitizeEnglishCardForPersist({
+          ...prev,
+          term,
+          ipa: body.ipa || prev.ipa || '',
+          word_class: body.word_class || prev.word_class || 'Noun',
+          category: _normalizeEnCat(body.category || prev.category, term),
+          meaning_vi: meaningVi,
+          collocations: body.collocations !== undefined ? body.collocations : prev.collocations,
+          example_en: body.example_en || chunkEnVal || prev.example_en || '',
+          example_vi: body.example_vi || sitViVal || prev.example_vi || '',
+          linked_record_id: body.linked_record_id || prev.linked_record_id || '',
+          tag: body.tag !== undefined ? ext.tag : prev.tag,
+          card_type: body.card_type !== undefined ? ext.card_type : prev.card_type,
+          situation_vi: body.situation_vi !== undefined ? ext.situation_vi : prev.situation_vi,
+          chunk_en: body.chunk_en !== undefined ? ext.chunk_en : prev.chunk_en,
+          visual_cue: body.visual_cue !== undefined ? ext.visual_cue : prev.visual_cue,
+          phonetic_alert: body.phonetic_alert !== undefined ? ext.phonetic_alert : prev.phonetic_alert,
+          keywords: body.keywords !== undefined ? ext.keywords : prev.keywords,
+          slots: (body.slots !== undefined || body.slot_swaps !== undefined) ? ext.slots : prev.slots,
+          track: (body.track !== undefined || body.is_roadmap !== undefined) ? ext.track : prev.track,
+          lesson_day: (body.lesson_day !== undefined || body.tag !== undefined) ? ext.lesson_day : prev.lesson_day,
+          updated_at: utcNowIso(),
+        });
+        snap.english_cards[existingIdx] = card;
+      } else {
+        const id = explicitId || _nextSeqId(snap.english_cards, 'ENG');
+        const defaultWc = ext.card_type === 'slot_swap' ? 'Slot Swap' : (chunkEnVal ? 'Sentence Chunk' : 'Noun');
+        card = _sanitizeEnglishCardForPersist({
+          id,
+          term,
+          ipa: body.ipa || '',
+          word_class: body.word_class || defaultWc,
+          category: _normalizeEnCat(body.category || '', term),
+          meaning_vi: meaningVi,
+          collocations: body.collocations || (ext.keywords.length ? ext.keywords.join(', ') : ''),
+          example_en: body.example_en || chunkEnVal || '',
+          example_vi: body.example_vi || sitViVal || '',
+          linked_record_id: body.linked_record_id || '',
+          ...ext,
+          srs_stage: body.srs_stage || 'new',
+          interval_days: 0,
+          ease_factor: 2.5,
+          repetitions: 0,
+          next_review_at: '',
+          last_reviewed_at: '',
+          created_at: utcNowIso(),
+          updated_at: utcNowIso(),
+        });
+        delete snap.tombstones[`english_card:${id}`];
+        snap.english_cards.unshift(card);
+      }
       await saveLocalSnapshot(snap);
-      return _jsonResponse({ card, ..._bootstrapPayloadFromSnap(snap) }, 201);
+      return _jsonResponse({ card, item: card, ..._bootstrapPayloadFromSnap(snap) }, 201);
     }
     match = p.match(/^\/api\/english\/cards\/([^/]+)\/review$/);
     if (match && m === 'POST') {
@@ -3179,15 +3343,47 @@
       await saveLocalSnapshot(snap);
       return _jsonResponse({ card, ..._bootstrapPayloadFromSnap(snap) });
     }
+    if (p === '/api/english/cards/delete-batch' && m === 'POST') {
+      const targetIds = new Set((body.ids || []).map((x) => String(x || '').trim()).filter(Boolean));
+      const before = (snap.english_cards || []).length;
+      const kept = [];
+      (snap.english_cards || []).forEach((c) => {
+        if (targetIds.has(String(c.id || '').trim())) {
+          snap.tombstones[`english_card:${c.id}`] = utcNowIso();
+        } else {
+          kept.push(c);
+        }
+      });
+      snap.english_cards = kept;
+      await saveLocalSnapshot(snap);
+      return _jsonResponse({ deleted_count: before - kept.length, ..._bootstrapPayloadFromSnap(snap) });
+    }
     match = p.match(/^\/api\/english\/cards\/([^/]+)$/);
     if (match) {
       const cid = decodeURIComponent(match[1]);
       const idx = (snap.english_cards || []).findIndex((c) => c.id === cid);
       if (idx < 0) return _jsonResponse({ detail: 'Card not found' }, 404);
       if (m === 'PUT') {
-        snap.english_cards[idx] = { ...snap.english_cards[idx], ...body, id: cid, updated_at: utcNowIso() };
+        const prev = _sanitizeEnglishCardForPersist(snap.english_cards[idx]);
+        const extBody = _normalizeEnglishCardExtendedJS(body);
+        snap.english_cards[idx] = _sanitizeEnglishCardForPersist({
+          ...prev,
+          ...body,
+          id: cid,
+          tag: body.tag !== undefined && body.tag !== null ? extBody.tag : prev.tag,
+          card_type: body.card_type !== undefined && body.card_type !== null ? extBody.card_type : prev.card_type,
+          situation_vi: body.situation_vi !== undefined && body.situation_vi !== null ? extBody.situation_vi : prev.situation_vi,
+          chunk_en: body.chunk_en !== undefined && body.chunk_en !== null ? extBody.chunk_en : prev.chunk_en,
+          visual_cue: body.visual_cue !== undefined && body.visual_cue !== null ? extBody.visual_cue : prev.visual_cue,
+          phonetic_alert: body.phonetic_alert !== undefined && body.phonetic_alert !== null ? extBody.phonetic_alert : prev.phonetic_alert,
+          keywords: body.keywords !== undefined && body.keywords !== null ? extBody.keywords : prev.keywords,
+          slots: (body.slots !== undefined && body.slots !== null) || (body.slot_swaps !== undefined && body.slot_swaps !== null) ? extBody.slots : prev.slots,
+          track: (body.track !== undefined && body.track !== null) || (body.is_roadmap !== undefined && body.is_roadmap !== null) ? extBody.track : prev.track,
+          lesson_day: (body.lesson_day !== undefined && body.lesson_day !== null) || (body.tag !== undefined && body.tag !== null) ? extBody.lesson_day : prev.lesson_day,
+          updated_at: utcNowIso(),
+        });
         await saveLocalSnapshot(snap);
-        return _jsonResponse({ card: snap.english_cards[idx], ..._bootstrapPayloadFromSnap(snap) });
+        return _jsonResponse({ card: snap.english_cards[idx], item: snap.english_cards[idx], ..._bootstrapPayloadFromSnap(snap) });
       }
       if (m === 'DELETE') {
         snap.english_cards.splice(idx, 1);
@@ -3225,6 +3421,78 @@
       _recordStreakHit(snap, Math.min(2, synced.length), 0, 15);
       await saveLocalSnapshot(snap);
       return _jsonResponse({ synced, ..._bootstrapPayloadFromSnap(snap) });
+    }
+    if (p === '/api/english/ai-coach-reflex' && m === 'POST') {
+      const chunkEn = String(body.chunk_en || '').trim();
+      const situationVi = String(body.situation_vi || '').trim();
+      const phoneticAlert = String(body.phonetic_alert || '').trim();
+      const keywords = Array.isArray(body.keywords) ? body.keywords.map((k) => String(k || '').trim()).filter(Boolean) : [];
+      const userSpoken = String(body.user_spoken || '').trim();
+      const spLow = userSpoken.toLowerCase();
+      const matched = [];
+      const missing = [];
+      keywords.forEach((kw) => {
+        if (spLow.includes(kw.toLowerCase())) matched.push(kw);
+        else missing.push(kw);
+      });
+      const apiKey = String(body.api_key || getAiConfig().gemini_api_key || '').trim();
+      const errBox = {};
+      if (apiKey && userSpoken) {
+        const prompt =
+          'You are a concise, practical Field Service Engineering English Speech Coach.\n' +
+          'Compare the student\'s spoken transcript against the target sentence chunk and phonetic alert.\n' +
+          'Return ONLY valid JSON with these exact keys:\n' +
+          '{\n' +
+          '  "score": <int 0-100>,\n' +
+          '  "verdict": "<1 short Vietnamese summary sentence>",\n' +
+          '  "pronunciation_tips": ["<Vietnamese tip focused on stress/phonetic_alert>", "..."],\n' +
+          '  "grammar_notes": ["<Vietnamese grammar/phrasing feedback>", "..."],\n' +
+          '  "improved_en": "<natural spoken version keeping student intent close to target>"\n' +
+          '}\n\n' +
+          `Vietnamese situation: ${situationVi}\n` +
+          `Target chunk: ${chunkEn}\n` +
+          `Phonetic alert: ${phoneticAlert}\n` +
+          `Core keywords: ${keywords.join(', ')}\n` +
+          `Student transcript: ${userSpoken}`;
+        const aiOut = await _callGeminiJsonDirect(prompt, apiKey, errBox);
+        if (aiOut && typeof aiOut === 'object' && aiOut.verdict) {
+          return _jsonResponse({
+            engine: 'gemini',
+            used_model: errBox.model || getAiConfig().gemini_model || 'gemini-3.5-flash-lite',
+            score: Math.max(0, Math.min(100, Number(aiOut.score || 80))),
+            verdict: String(aiOut.verdict || ''),
+            pronunciation_tips: Array.isArray(aiOut.pronunciation_tips) ? aiOut.pronunciation_tips.map(String) : [],
+            grammar_notes: Array.isArray(aiOut.grammar_notes) ? aiOut.grammar_notes.map(String) : [],
+            improved_en: String(aiOut.improved_en || chunkEn).trim(),
+            matched_keywords: matched,
+            missing_keywords: missing,
+          });
+        }
+      }
+      const totalKw = keywords.length;
+      const score = (userSpoken && totalKw) ? Math.round((matched.length * 100) / totalKw) : (userSpoken ? 72 : 0);
+      const tips = [];
+      if (phoneticAlert) tips.push(`Lưu ý phát âm: ${phoneticAlert}`);
+      if (missing.length) tips.push(`Chưa bắt được từ khóa: ${missing.join(', ')}`);
+      else if (totalKw && userSpoken) tips.push('Đã bật đủ toàn bộ từ khóa cốt lõi!');
+      const notes = [];
+      if (!apiKey) notes.push('Chưa cài Gemini API Key — đang hiển thị đánh giá nhanh Offline. Bấm nút AI trên thanh tiêu đề để bật AI Coach chấm sâu.');
+      else if (!userSpoken) notes.push('Chưa có transcript giọng nói. Hãy nói rõ hoặc nhập câu bạn vừa nói để AI Coach chấm chi tiết.');
+      else if (errBox.error) notes.push(`AI Coach tạm chuyển Offline: ${errBox.error}`);
+      return _jsonResponse({
+        engine: 'offline',
+        needs_api_key: !apiKey,
+        ai_error: errBox.error || '',
+        score,
+        verdict: (userSpoken && totalKw)
+          ? `Khớp ${matched.length}/${totalKw} từ khóa mục tiêu (Offline Mobile).`
+          : (!userSpoken ? 'Chưa có nội dung transcript để chấm.' : 'Đã ghi nhận câu nói (Offline Mobile).'),
+        pronunciation_tips: tips,
+        grammar_notes: notes,
+        improved_en: chunkEn,
+        matched_keywords: matched,
+        missing_keywords: missing,
+      });
     }
     if ((p === '/api/english/evaluate-combat' || p === '/api/english/evaluate-translation') && m === 'POST') {
       const kws = body.target_keywords || [];
@@ -3568,23 +3836,56 @@
     }
     if (p === '/api/english/bulk-ingest' && m === 'POST') {
       let insertedCards = 0;
+      let skippedCards = 0;
       let insertedDrills = 0;
-      const existingLow = new Set((snap.english_cards || []).map((c) => String(c.term || '').toLowerCase()));
-      (body.cards || []).forEach((c) => {
-        const term = String(c.term || c.term_or_chunk || '').trim();
-        if (!term || existingLow.has(term.toLowerCase())) return;
-        const id = _nextSeqId(snap.english_cards, 'ENG');
-        snap.english_cards.unshift({
+      snap.english_cards = snap.english_cards || [];
+      const existingIds = new Set(snap.english_cards.map((c) => String(c.id || '').trim()).filter(Boolean));
+      const existingLow = new Set(snap.english_cards.map((c) => String(c.term || '').trim().toLowerCase()));
+      const defaultDayStr = String(body.default_day || '').trim();
+      const forceRoadmap = Boolean(body.force_roadmap);
+      (body.cards || []).forEach((rawCard) => {
+        const c = { ...(rawCard || {}) };
+        if (defaultDayStr && !String(c.tag || '').trim()) c.tag = defaultDayStr;
+        if (defaultDayStr && !String(c.lesson_day || '').trim()) c.lesson_day = defaultDayStr;
+        if (forceRoadmap) { c.track = 'roadmap'; c.is_roadmap = true; }
+        const explicitId = String(c.id || '').trim();
+        if (explicitId && existingIds.has(explicitId)) {
+          skippedCards += 1;
+          return;
+        }
+        const ext = _normalizeEnglishCardExtendedJS(c);
+        const chunkEn = ext.chunk_en;
+        const sitVi = ext.situation_vi;
+        const term = String(c.term || c.term_or_chunk || chunkEn).trim();
+        const meaningVi = String(c.meaning_vi || sitVi || term).trim();
+        if (!term || !meaningVi) return;
+        if (!explicitId && existingLow.has(term.toLowerCase())) {
+          skippedCards += 1;
+          return;
+        }
+        const tagLow = ext.tag.toLowerCase();
+        const rawCat = String(c.category || '').trim();
+        let cat;
+        if (rawCat) cat = _normalizeEnCat(rawCat, term);
+        else if (tagLow.includes('cứu nguy')) cat = 'Giao tiếp & Hội thoại';
+        else if (ext.tag || chunkEn) cat = 'Giao tiếp Phỏng vấn';
+        else cat = _normalizeEnCat('', term);
+
+        const id = explicitId || _nextSeqId(snap.english_cards, 'ENG');
+        const defaultWc = ext.card_type === 'slot_swap' ? 'Slot Swap' : (chunkEn ? 'Sentence Chunk' : 'Noun');
+        delete snap.tombstones[`english_card:${id}`];
+        snap.english_cards.unshift(_sanitizeEnglishCardForPersist({
           id,
           term,
           ipa: c.ipa || '',
-          word_class: c.word_class || 'Noun',
-          category: _normalizeEnCat(c.category, term),
-          meaning_vi: c.meaning_vi || term,
-          collocations: c.collocations || '',
-          example_en: c.example_en || '',
-          example_vi: c.example_vi || '',
-          linked_record_id: c.linked_record_id || c.source_ref || 'MOBILE',
+          word_class: c.word_class || defaultWc,
+          category: cat,
+          meaning_vi: meaningVi,
+          collocations: c.collocations || (ext.keywords.length ? ext.keywords.join(', ') : ''),
+          example_en: c.example_en || chunkEn || '',
+          example_vi: c.example_vi || sitVi || '',
+          linked_record_id: c.linked_record_id || c.source_ref || (explicitId ? '' : 'MOBILE'),
+          ...ext,
           srs_stage: 'new',
           interval_days: 0,
           ease_factor: 2.5,
@@ -3593,7 +3894,8 @@
           last_reviewed_at: '',
           created_at: utcNowIso(),
           updated_at: utcNowIso(),
-        });
+        }));
+        existingIds.add(id);
         existingLow.add(term.toLowerCase());
         insertedCards += 1;
       });
@@ -3623,7 +3925,7 @@
         insertedDrills += 1;
       });
       await saveLocalSnapshot(snap);
-      return _jsonResponse({ inserted_cards: insertedCards, inserted_drills: insertedDrills, ..._bootstrapPayloadFromSnap(snap) });
+      return _jsonResponse({ inserted_cards: insertedCards, skipped_cards: skippedCards, inserted_drills: insertedDrills, ..._bootstrapPayloadFromSnap(snap) });
     }
     if (p === '/api/english/generate-quiz' && m === 'POST') {
       const count = Math.min(12, Math.max(4, Number(body.count || 8)));
@@ -3924,7 +4226,7 @@
       knowledge_items: _mergeById(localSnap.knowledge_items, remoteSnap.knowledge_items, 'knowledge', tombstones, stats),
       plc_notes: _mergeById(localSnap.plc_notes, remoteSnap.plc_notes, 'plc', tombstones, stats),
       network_notes: _mergeById(localSnap.network_notes, remoteSnap.network_notes, 'network', tombstones, stats),
-      english_cards: _mergeById(localSnap.english_cards, remoteSnap.english_cards, 'english_card', tombstones, stats),
+      english_cards: _mergeById(localSnap.english_cards, remoteSnap.english_cards, 'english_card', tombstones, stats).map(_sanitizeEnglishCardForPersist),
       english_combat_drills: _mergeById(localSnap.english_combat_drills, remoteSnap.english_combat_drills, 'combat_drill', tombstones, stats),
       english_quizzes: _mergeById(localSnap.english_quizzes, remoteSnap.english_quizzes, 'english_quiz', tombstones, stats),
       english_streak_logs: Array.from(streakMap.values()).sort((a, b) => a.study_date.localeCompare(b.study_date)),

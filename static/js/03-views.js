@@ -132,6 +132,18 @@ function _rbSvgBilingual() {
   return '<svg class="rb-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M2.8 8h10.4M8 2.5a8.5 8.5 0 0 1 0 11M8 2.5a8.5 8.5 0 0 0 0 11"/></svg>';
 }
 
+function _rbSvgWordDoc() {
+  return '<svg class="rb-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.8H4.2A1.2 1.2 0 0 0 3 3v10a1.2 1.2 0 0 0 1.2 1.2h7.6A1.2 1.2 0 0 0 13 13V5.3L9.5 1.8z"/><path d="M9.5 1.8V5.3H13"/><path d="M5.5 8.6h5M5.5 11h3.4"/></svg>';
+}
+
+function _canExportRepairWord() {
+  if (typeof window !== 'undefined' && window.innerWidth < 768) return false;
+  if (window.MRLCoreStore && typeof window.MRLCoreStore.getMode === 'function' && window.MRLCoreStore.getMode() === 'offline') {
+    return false;
+  }
+  return true;
+}
+
 function _isPlaceholderRepairTextJS(val) {
   const s = String(val || '').trim().toLowerCase();
   if (!s) return true;
@@ -759,6 +771,8 @@ function renderRepairBlocksSectionHtml(c, inline = true) {
 function buildRepairDetailHtml(c, opts = {}) {
   const { showNav = true, currentIdx = 0, total = 1, showDropzone = true, pane = 'primary' } = opts;
   const inline = opts.inline !== undefined ? opts.inline : (pane !== 'secondary');
+  const isEn = _repairIsEnLang();
+  const canWord = _canExportRepairWord();
   const cid = escapeHtml(c.id);
   const coldHtml = renderRepairColdCheckBlockHtml(c, inline);
   const blocksHtml = renderRepairBlocksSectionHtml(c, inline);
@@ -785,6 +799,7 @@ function buildRepairDetailHtml(c, opts = {}) {
           ${renderStatusSwitcher('repair', c.id, c.status_code)}
           <div class="d-btns">
             <button class="btn btn-sm" onclick="startDrillForItem('repair', '${cid}')" title="Ôn tập chuyên sâu các bước &amp; lưu ý của ca này">🎯 Ôn bài này</button>
+            ${canWord ? `<button type="button" class="btn btn-sm btn-word-export" data-no-i18n="1" onclick="openRepairReportModal('${cid}')" title="${isEn ? 'Export company Word report (.docx)' : 'Xuất file báo cáo Word (.docx) theo mẫu công ty'}">${_rbSvgWordDoc()}<span>${isEn ? 'Export Word' : 'Xuất Word'}</span></button>` : ''}
             <button class="btn btn-sm" onclick="openRepairModal('${cid}')">Sửa</button>
             <button class="btn btn-sm btn-danger" onclick="deleteRecord('repair', '${cid}')">Xóa</button>
           </div>

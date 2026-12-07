@@ -353,8 +353,8 @@ async function openCrossRefDrawer(tag) {
     if (!res.ok) throw new Error('Không thể tra cứu mã');
     const data = await res.json();
     const ws = state.activeWorkspace || 'mrl';
-    const repairs = data.repair_cases || [];
-    const knws = data.knowledge_items || [];
+    const repairs = sortRecordsNewestFirst(data.repair_cases || []);
+    const knws = sortRecordsNewestFirst(data.knowledge_items || []);
     const plcs = data.plc_notes || [];
     const nets = data.network_notes || [];
 

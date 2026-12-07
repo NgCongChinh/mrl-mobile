@@ -3042,4 +3042,165 @@
     justify-content: center !important;
     font-size: 13px !important;
   }
+  .btn-word-export,
+  #repair-report-modal {
+    display: none !important;
+  }
+
+  /* ---- Mobile Field Service Reflex Trainer (375px - 430px One-Handed) ---- */
+  .reflex-mode-bar {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+  .reflex-mode-btn {
+    min-height: 44px;
+    font-size: 13.5px;
+    padding: 8px 10px;
+  }
+  .tts-control-bar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .tts-tag-sel {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .tts-rate-btn {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+  .reflex-situation-prompt {
+    font-size: 17px;
+    padding: 10px;
+  }
+  .reflex-chunk-en {
+    font-size: 18px;
+  }
+  .reflex-big-btn,
+  .reflex-mic-btn,
+  .reflex-flip-secondary {
+    width: 100%;
+    min-height: 48px !important;
+    justify-content: center;
+    font-size: 14.5px !important;
+  }
+  .reflex-audio-compare {
+    grid-template-columns: 1fr !important;
+  }
+  .reflex-compare-btn {
+    min-height: 46px !important;
+    font-size: 14px !important;
+  }
+  .reflex-ai-coach-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .reflex-ai-coach-row .inp,
+  .reflex-ai-coach-row .btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+  }
+  .slotswap-sentence {
+    font-size: 18px;
+    padding: 12px 10px;
+  }
+  .slotswap-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .slotswap-controls .btn {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+    font-size: 14px;
+  }
+
+  /* ---- Mobile Roadmap Redesign (<768px / 360px safe) ---- */
+  .rm-day-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .rm-top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+  }
+  .rm-import-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 42px;
+  }
+  .rm-due-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+  }
+  .rm-due-strip .btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+  }
+  .rm-day-start-btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .rm-card-row {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+  }
+  .rm-row-idx {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .rm-row-main {
+    flex: 1 1 100%;
+  }
+  .rm-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .rm-session-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .rm-session-left {
+    justify-content: space-between;
+  }
+  .rm-session-right {
+    justify-content: space-between;
+  }
+  .rm-step-tabs {
+    grid-template-columns: 1fr !important;
+    gap: 4px;
+  }
+  .rm-step-tab {
+    min-height: 40px;
+    font-size: 13px;
+  }
+  .rm-grade-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .rm-grade-btn {
+    min-height: 54px;
+    padding: 8px 4px;
+  }
+  .rm-grade-title {
+    font-size: 12px;
+  }
+  .rm-grade-btn small {
+    font-size: 10px;
+  }
+  .reflex-card kbd,
+  .rm-grade-btn kbd {
+    display: none !important;
+  }
 }

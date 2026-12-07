@@ -26,7 +26,8 @@ document.addEventListener('click', (ev) => {
   if (sp) {
     ev.stopPropagation();
     const txt = sp.getAttribute('data-speak') || '';
-    const rate = Number(sp.getAttribute('data-rate') || '0.94');
+    const rawRate = sp.getAttribute('data-rate');
+    const rate = rawRate ? Number(rawRate) : (window.ttsService ? window.ttsService.getRate() : 1.0);
     if (typeof speakEnglishText === 'function') speakEnglishText(txt, rate);
     return;
   }
@@ -156,12 +157,14 @@ function _getSrsStudyDeck() {
 // TAB 01: MOTIVATION DASHBOARD & ÔN TẬP SRS ĐA CHẾ ĐỘ
 // ===========================================================================
 function setEnQuizStudyMode(mode) {
+  if (typeof cleanupReflexSession === 'function') cleanupReflexSession();
   state.openQuiz.studyMode = mode;
   state.openQuiz.cardFlipped = false;
   renderEnQuizView();
 }
 
 function setEnQuizSrsFilter(filterKey) {
+  if (typeof cleanupReflexSession === 'function') cleanupReflexSession();
   state.openQuiz.srsFilter = filterKey;
   state.openQuiz.cardIdx = 0;
   state.openQuiz.cardFlipped = false;
@@ -169,6 +172,7 @@ function setEnQuizSrsFilter(filterKey) {
 }
 
 function moveSrsCard(delta) {
+  if (typeof cleanupReflexSession === 'function') cleanupReflexSession();
   const deck = _getSrsStudyDeck();
   if (!deck.length) return;
   state.openQuiz.cardIdx = (state.openQuiz.cardIdx + delta + deck.length) % deck.length;
@@ -317,6 +321,7 @@ function _activeQuizSessionDeck() {
 }
 
 function onEnQuizFilterChange() {
+  if (typeof cleanupReflexSession === 'function') cleanupReflexSession();
   const catSel = document.getElementById('en-quiz-cat-filter');
   state.openQuiz.categoryFilter = catSel?.value || 'ALL';
   state.openQuiz.sessionCustomDeck = null;
@@ -539,6 +544,20 @@ function _renderEnQuizCompactBar(srs) {
 
 function renderEnQuizView() {
   _syncAiKeyButtons();
+  const container = document.getElementById('en-quiz-container');
+  if (!container) return;
+  if (typeof renderEnRoadmapView === 'function') {
+    renderEnRoadmapView(container);
+    if (window.ttsService && typeof window.ttsService.updateVoiceBadges === 'function') {
+      window.ttsService.updateVoiceBadges();
+    }
+    if (state.appLang === 'en' && typeof applyFullAppLocalization === 'function') applyFullAppLocalization();
+    return;
+  }
+}
+
+function _renderLegacyEnQuizViewUnused() {
+  _syncAiKeyButtons();
   const pillsEl = document.getElementById('en-quiz-type-pills');
   const container = document.getElementById('en-quiz-container');
   if (!container) return;
@@ -549,7 +568,14 @@ function renderEnQuizView() {
   document.getElementById('en-quiz-gen-toggle-btn')?.classList.toggle('split-on', Boolean(state.openQuiz.showGenPanel));
 
   const studyMode = state.openQuiz.studyMode || 'flashcard';
-  const modeTabsHtml = `
+  const reflexModesHtml = `
+    <div class="reflex-mode-bar" role="tablist" aria-label="Chế độ phản xạ Field Service Engineer">
+      <button type="button" class="reflex-mode-btn ${studyMode === 'audio_reflex' ? 'active' : ''}" onclick="setEnQuizStudyMode('audio_reflex')">🎧 A. Nghe phản xạ (2s)</button>
+      <button type="button" class="reflex-mode-btn ${studyMode === 'combat_reflex' ? 'active' : ''}" onclick="setEnQuizStudyMode('combat_reflex')">🎙️ B. Nói phản xạ (3s)</button>
+      <button type="button" class="reflex-mode-btn ${studyMode === 'slot_swap' ? 'active' : ''}" onclick="setEnQuizStudyMode('slot_swap')">🔁 C. Thay biến số (Slot Swap)</button>
+    </div>`;
+  const ttsBarHtml = typeof renderTtsControlBarHtml === 'function' ? renderTtsControlBarHtml() : '';
+  const modeTabsHtml = reflexModesHtml + ttsBarHtml + `
     <div class="srs-mode-tabs">
       <button type="button" class="srs-mode-btn ${studyMode === 'flashcard' ? 'active' : ''}" onclick="setEnQuizStudyMode('flashcard')">1. 🃏 Lật thẻ SRS (Flashcard)</button>
       <button type="button" class="srs-mode-btn ${studyMode === 'mcq' ? 'active' : ''}" onclick="setEnQuizStudyMode('mcq')">2. ⚡ Trắc nghiệm tốc độ (Multiple Choice)</button>
@@ -592,8 +618,12 @@ function renderEnQuizView() {
 
   let bodyHtml = '';
 
+  // ----- 3 CHẾ ĐỘ PHẢN XẠ NGHE - NÓI CẤP TỐC (A / B / C) -----
+  if (['audio_reflex', 'combat_reflex', 'slot_swap'].includes(studyMode) && typeof renderEnReflexModeView === 'function') {
+    bodyHtml = renderEnReflexModeView(studyMode, srs);
+  }
   // ----- CHẾ ĐỘ 1: LẬT THẺ SRS (SM-2) -----
-  if (studyMode === 'flashcard') {
+  else if (studyMode === 'flashcard') {
     const srsDeck = _getSrsStudyDeck();
     if (!srsDeck.length) {
       bodyHtml = `
@@ -1474,7 +1504,8 @@ function renderEnReadingView(targetContainer = null) {
 function getFilteredEnVocab() {
   const { category, status, q } = state.enBankFilters;
   const query = (q || '').trim().toLowerCase();
-  const cards = state.englishCards && state.englishCards.length ? state.englishCards : state.englishVocab || [];
+  const allCards = state.englishCards && state.englishCards.length ? state.englishCards : state.englishVocab || [];
+  const cards = allCards.filter((v) => !(typeof isRoadmapCard === 'function' && isRoadmapCard(v)));
   return cards.filter((v) => {
     if (category && category !== 'ALL' && v.category !== category) return false;
     if (status && status !== 'ALL') {
@@ -1483,7 +1514,8 @@ function getFilteredEnVocab() {
       else if (st !== status) return false;
     }
     if (query) {
-      const hay = `${v.id || ''} ${v.term || v.term_or_chunk || ''} ${v.ipa || ''} ${v.word_class || ''} ${v.collocations || ''} ${v.meaning_vi || ''} ${v.example_en || ''} ${v.linked_record_id || ''}`.toLowerCase();
+      const kwTxt = Array.isArray(v.keywords) ? v.keywords.join(' ') : '';
+      const hay = `${v.id || ''} ${v.tag || ''} ${v.card_type || ''} ${v.term || v.term_or_chunk || ''} ${v.chunk_en || ''} ${v.situation_vi || ''} ${v.visual_cue || ''} ${v.phonetic_alert || ''} ${kwTxt} ${v.ipa || ''} ${v.word_class || ''} ${v.collocations || ''} ${v.meaning_vi || ''} ${v.example_en || ''} ${v.linked_record_id || ''}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -1557,7 +1589,8 @@ function renderEnVocabBankView() {
   clrEl?.classList.toggle('hidden', !(state.enBankFilters.q || '').trim());
 
   if (pillsEl) {
-    const cards = state.englishCards && state.englishCards.length ? state.englishCards : state.englishVocab || [];
+    const allCards = state.englishCards && state.englishCards.length ? state.englishCards : state.englishVocab || [];
+    const cards = allCards.filter((v) => !(typeof isRoadmapCard === 'function' && isRoadmapCard(v)));
     const cats = ENGLISH_CATEGORIES.map((c) => {
       const cnt = c.key === 'ALL' ? cards.length : cards.filter((v) => v.category === c.key).length;
       const on = state.enBankFilters.category === c.key;
@@ -1616,7 +1649,6 @@ function renderEnVocabBankView() {
         <button type="button" class="btn btn-sm" onclick="navigateAdjacentEnVocab(1)">Sau →</button>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm btn-indigo" onclick="practiceVocabInCoach('${cid}')">🎤 Thực chiến 1-1</button>
         <button type="button" class="btn btn-sm" onclick="resetSrsCardFromBank('${cid}')">↺ Reset SRS</button>
         <button type="button" class="btn btn-sm" onclick="openEnVocabEditorModal('${cid}')">✎ Sửa</button>
         <button type="button" class="btn btn-sm btn-danger" onclick="deleteEnVocabBankItem('${cid}')">✕ Xóa</button>
@@ -1629,6 +1661,8 @@ function renderEnVocabBankView() {
         <span>·</span>
         <span class="badge">${escapeHtml(cur.category || '')}</span>
         ${cur.word_class ? `<span class="badge">${escapeHtml(cur.word_class)}</span>` : ''}
+        ${cur.tag ? `<span class="badge">${escapeHtml(cur.tag)}</span>` : ''}
+        ${cur.card_type === 'slot_swap' ? `<span class="badge" style="color:#FBBF24;border-color:rgba(245,158,11,.4);">Slot Swap (${(cur.slots || []).length})</span>` : ''}
         ${cur.linked_record_id ? `<span class="badge mono">Liên kết: ${escapeHtml(cur.linked_record_id)}</span>` : ''}
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;">
@@ -1639,6 +1673,18 @@ function renderEnVocabBankView() {
     </div>
 
     <div class="d-sections" style="margin-top:12px;">
+      ${(cur.visual_cue || cur.phonetic_alert || (cur.keywords && cur.keywords.length) || (cur.slots && cur.slots.length)) ? `
+      <section class="note-block accent" style="border-left-color:#6366F1;">
+        <div class="nb-head"><span class="nb-title">⚡ THÔNG SỐ PHẢN XẠ (CHUNK / SLOT SWAP)</span></div>
+        <div class="nb-body" style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;">
+          ${cur.situation_vi ? `<div><b>Tình huống VI:</b> ${escapeHtml(cur.situation_vi)}</div>` : ''}
+          ${cur.chunk_en && cur.chunk_en !== term ? `<div><b>Câu khung EN:</b> <span class="mono">${escapeHtml(cur.chunk_en)}</span></div>` : ''}
+          ${cur.visual_cue ? `<div><b>🎬 Visual Cue:</b> ${escapeHtml(cur.visual_cue)}</div>` : ''}
+          ${cur.phonetic_alert ? `<div><b>🗣️ Phonetic Alert:</b> <span class="mono">${escapeHtml(cur.phonetic_alert)}</span></div>` : ''}
+          ${(cur.keywords && cur.keywords.length) ? `<div><b>Từ khóa cốt lõi:</b> ${cur.keywords.map((k) => `<span class="badge mono">${escapeHtml(k)}</span>`).join(' ')}</div>` : ''}
+          ${(cur.slots && cur.slots.length) ? `<div><b>Biến số Slots (${cur.slots.length} cặp):</b> ${cur.slots.map((s) => `<span class="badge mono">${escapeHtml(Object.entries(s).map(([k, val]) => `${k}=${val}`).join(' · '))}</span>`).join(' ')}</div>` : ''}
+        </div>
+      </section>` : ''}
       <section class="note-block">
         <div class="nb-head"><span class="nb-title">NGHĨA CHUYÊN NGÀNH &amp; COLLOCATIONS</span></div>
         <div class="nb-body">
@@ -1745,6 +1791,14 @@ function openEnVocabEditorModal(cardId = null) {
   document.getElementById('ev-form-meaning').value = cur ? (cur.meaning_vi || '') : '';
   document.getElementById('ev-form-ex-en').value = cur ? (cur.example_en || '') : '';
   document.getElementById('ev-form-ex-vi').value = cur ? (cur.example_vi || '') : '';
+  if (document.getElementById('ev-form-card-type')) document.getElementById('ev-form-card-type').value = cur ? (cur.card_type || 'chunk') : 'chunk';
+  if (document.getElementById('ev-form-tag')) document.getElementById('ev-form-tag').value = cur ? (cur.tag || '') : '';
+  if (document.getElementById('ev-form-situation-vi')) document.getElementById('ev-form-situation-vi').value = cur ? (cur.situation_vi || '') : '';
+  if (document.getElementById('ev-form-chunk-en')) document.getElementById('ev-form-chunk-en').value = cur ? (cur.chunk_en || '') : '';
+  if (document.getElementById('ev-form-visual-cue')) document.getElementById('ev-form-visual-cue').value = cur ? (cur.visual_cue || '') : '';
+  if (document.getElementById('ev-form-phonetic-alert')) document.getElementById('ev-form-phonetic-alert').value = cur ? (cur.phonetic_alert || '') : '';
+  if (document.getElementById('ev-form-keywords')) document.getElementById('ev-form-keywords').value = cur && Array.isArray(cur.keywords) ? cur.keywords.join(', ') : '';
+  if (document.getElementById('ev-form-slots')) document.getElementById('ev-form-slots').value = cur && Array.isArray(cur.slots) && cur.slots.length ? JSON.stringify(cur.slots) : '';
 
   const titleEl = document.getElementById('en-vocab-edit-modal-title');
   if (titleEl) {
@@ -1793,6 +1847,21 @@ async function magicFillVocabModal() {
 async function submitEnVocabEditorForm(ev) {
   ev.preventDefault();
   const cardId = (document.getElementById('ev-form-id')?.value || '').trim();
+  const rawKw = (document.getElementById('ev-form-keywords')?.value || '').trim();
+  const parsedKw = rawKw ? rawKw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  let parsedSlots = [];
+  const rawSlots = (document.getElementById('ev-form-slots')?.value || '').trim();
+  if (rawSlots) {
+    try {
+      const sArr = JSON.parse(rawSlots);
+      if (Array.isArray(sArr)) parsedSlots = sArr;
+    } catch (_) {
+      showToast('Trường Slots JSON không hợp lệ (VD: [{"A":"VFDs","B":"Siemens"}])', 'error');
+      return;
+    }
+  }
+  const chunkEnInput = (document.getElementById('ev-form-chunk-en')?.value || '').trim();
+  const sitViInput = (document.getElementById('ev-form-situation-vi')?.value || '').trim();
   const payload = {
     term: (document.getElementById('ev-form-term')?.value || '').trim(),
     ipa: (document.getElementById('ev-form-ipa')?.value || '').trim(),
@@ -1802,8 +1871,16 @@ async function submitEnVocabEditorForm(ev) {
     collocations: (document.getElementById('ev-form-collocations')?.value || '').trim(),
     linked_record_id: (document.getElementById('ev-form-source')?.value || '').trim(),
     meaning_vi: (document.getElementById('ev-form-meaning')?.value || '').trim(),
-    example_en: (document.getElementById('ev-form-ex-en')?.value || '').trim(),
-    example_vi: (document.getElementById('ev-form-ex-vi')?.value || '').trim(),
+    example_en: (document.getElementById('ev-form-ex-en')?.value || '').trim() || chunkEnInput,
+    example_vi: (document.getElementById('ev-form-ex-vi')?.value || '').trim() || sitViInput,
+    card_type: document.getElementById('ev-form-card-type')?.value || 'chunk',
+    tag: (document.getElementById('ev-form-tag')?.value || '').trim(),
+    situation_vi: sitViInput,
+    chunk_en: chunkEnInput,
+    visual_cue: (document.getElementById('ev-form-visual-cue')?.value || '').trim(),
+    phonetic_alert: (document.getElementById('ev-form-phonetic-alert')?.value || '').trim(),
+    keywords: parsedKw,
+    slots: parsedSlots,
   };
   try {
     const url = cardId ? `/api/english/cards/${encodeURIComponent(cardId)}` : '/api/english/cards';
@@ -1818,6 +1895,7 @@ async function submitEnVocabEditorForm(ev) {
     if (data.item?.id) state.selectedEnglishVocabId = data.item.id;
     closeEnVocabEditorModal();
     if (state.activeWorkspace === 'english' && state.activeTab === 'en-vocab-bank') renderEnVocabBankView();
+    if (state.activeWorkspace === 'english' && state.activeTab === 'en-quiz') renderEnQuizView();
     showToast(cardId ? 'Đã cập nhật thẻ từ vựng' : 'Đã thêm thẻ mới vào Kho SRS', 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -2025,9 +2103,9 @@ function renderEnIngestView() {
   const sub = state.enIngest.subTab || 'magic';
   if (modePills) {
     modePills.innerHTML = `
-      <button type="button" class="chip ${isOpen && sub === 'magic' ? 'active' : ''}" onclick="setEnIngestSubTab('magic')">✨ 1-Click Magic Fill (Gõ 1 từ tự điền trọn bộ)</button>
-      <button type="button" class="chip ${isOpen && sub === 'scan' ? 'active' : ''}" onclick="setEnIngestSubTab('scan')">🔄 Quét từ 83 ca MRL/PLC/NET</button>
-      <button type="button" class="chip ${isOpen && sub === 'manual' ? 'active' : ''}" onclick="setEnIngestSubTab('manual')">📄 Dán Manual &amp; Bóc tách từ</button>`;
+      <button type="button" class="chip ${isOpen && sub === 'magic' ? 'active' : ''}" onclick="setEnIngestSubTab('magic')">1-Click Magic Fill (Gõ 1 từ tự điền)</button>
+      <button type="button" class="chip ${isOpen && sub === 'scan' ? 'active' : ''}" onclick="setEnIngestSubTab('scan')">Quét từ kho MRL/PLC/NET</button>
+      <button type="button" class="chip ${isOpen && sub === 'manual' ? 'active' : ''}" onclick="setEnIngestSubTab('manual')">Dán Manual &amp; Bóc tách từ</button>`;
   }
   if (!container) return;
   if (!isOpen) {
@@ -2036,7 +2114,48 @@ function renderEnIngestView() {
     return;
   }
 
-  if (sub === 'magic') {
+  if (sub === 'lmw') {
+    const cardsList = typeof LMW_WEEK1_DAY1_CARDS !== 'undefined' ? LMW_WEEK1_DAY1_CARDS : [];
+    const existingIds = new Set((state.englishCards || []).map((c) => String(c.id || '').trim()));
+    container.innerHTML = `
+      <div class="ingest-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <div style="font-size:14px;font-weight:800;color:#818CF8;">📦 GÓI MẪU: TUẦN 1 - NGÀY 1 (LMW · FIELD SERVICE ENGINEER)</div>
+            <div style="font-size:12px;color:var(--muted);">Gồm 8 thẻ Sentence Chunk (5 câu giới thiệu + 3 câu cứu nguy) và 2 thẻ Slot Swap. Nạp lại nhiều lần sẽ tự bỏ qua ID đã có.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-indigo" onclick="importLmwWeek1Day1Pack()">
+              ${packStatus.allInstalled ? '✓ Đã nạp đủ 10/10 thẻ (Kiểm tra lại)' : '📦 Nạp gói Tuần 1 - Ngày 1 (LMW)'}
+            </button>
+            <button type="button" class="btn" onclick="importLmwWeek1Day1Pack({ switchToReflex: true, mode: 'audio_reflex' })">🎧 Vào luyện Chế độ A</button>
+            <button type="button" class="btn" onclick="importLmwWeek1Day1Pack({ switchToReflex: true, mode: 'combat_reflex' })">🎙️ Chế độ B</button>
+            <button type="button" class="btn" onclick="importLmwWeek1Day1Pack({ switchToReflex: true, mode: 'slot_swap' })">🔁 Chế độ C</button>
+          </div>
+        </div>
+        <div class="scan-extract-list" style="max-height:220px;margin-bottom:12px;">
+          ${cardsList.map((c) => {
+            const has = existingIds.has(c.id);
+            return `
+              <div class="scan-row" style="cursor:default;">
+                <span class="badge mono">${escapeHtml(c.id)}</span>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:700;font-size:12.5px;">${escapeHtml(c.chunk_en)}</div>
+                  <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(c.situation_vi)}</div>
+                </div>
+                <span class="badge" style="color:${has ? 'var(--green)' : 'var(--amber)'};">${has ? '✓ Đã có' : 'Chưa nạp'}</span>
+              </div>`;
+          }).join('')}
+        </div>
+        <div style="padding-top:10px;border-top:1px dashed var(--line);">
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">📥 Hoặc dán JSON mảng thẻ Chunk / Slot Swap tùy chỉnh:</div>
+          <textarea id="ing-custom-reflex-json" class="oq-manual-ta" rows="3" spellcheck="false" placeholder='[{"id":"w1_d2_01","tag":"Tuần 1 - Ngày 2","card_type":"chunk","situation_vi":"...","chunk_en":"...","keywords":["..."]}]'></textarea>
+          <div style="margin-top:6px;">
+            <button type="button" class="btn btn-sm btn-indigo" onclick="importCustomReflexJsonCards(document.getElementById('ing-custom-reflex-json')?.value)">📥 Import JSON vào Kho SRS</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (sub === 'magic') {
     const mf = state.enIngest.magicResult;
     const catOpts = (typeof ENGLISH_CATEGORIES !== 'undefined' && ENGLISH_CATEGORIES.length > 1)
       ? ENGLISH_CATEGORIES.filter((c) => c.key !== 'ALL').map((c) => c.key)

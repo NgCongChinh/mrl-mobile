@@ -1709,6 +1709,14 @@ async function commitUniFieldEdit(explicitSave = false) {
         example_vi: rec.example_vi || '',
         linked_record_id: rec.linked_record_id || '',
         srs_stage: rec.srs_stage || 'new',
+        tag: rec.tag ?? '',
+        card_type: rec.card_type ?? 'chunk',
+        situation_vi: rec.situation_vi ?? '',
+        chunk_en: rec.chunk_en ?? '',
+        visual_cue: rec.visual_cue ?? '',
+        phonetic_alert: rec.phonetic_alert ?? '',
+        keywords: Array.isArray(rec.keywords) ? rec.keywords : [],
+        slots: Array.isArray(rec.slots) ? rec.slots : [],
       };
     }
 

@@ -15,8 +15,8 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-nc-192.png" />
   <link rel="stylesheet" href="/static/fonts.css?v=1" />
   <script>try{if(localStorage.getItem("mrl-theme")==="light"){document.documentElement.dataset.theme="light";var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.setAttribute("content","#FFFFFF");}if(localStorage.getItem("mrl-en-mode")!=="0")document.documentElement.classList.add("en-mode-on");if(localStorage.getItem("mrl-app-lang")==="en")document.documentElement.dataset.lang="en";}catch(e){}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=42" />
-  <link rel="stylesheet" href="/static/mobile.css?v=21" />
+  <link rel="stylesheet" href="/static/styles.css?v=47" />
+  <link rel="stylesheet" href="/static/mobile.css?v=24" />
 </head>
 <body spellcheck="false">
 <input type="file" id="excel-import-input" accept=".xlsx,.xlsm" class="hidden" />
@@ -349,34 +349,11 @@
       </div>
     </section>
 
-    <!-- 04-01 HỌC HÔM NAY (SRS & 4 CHẾ ĐỘ: FLASHCARD / QUIZ / CLOZE / NGHE CHÉP) -->
+    <!-- 04-01 LỘ TRÌNH THEO NGÀY (DAY DASHBOARD + PHIÊN PHẢN XẠ A/B/C) -->
     <section id="view-en-quiz" class="view tab-view hidden">
       <div class="toolbar">
         <button type="button" class="btn btn-sm sidebar-open-btn" onclick="toggleLeftSidebar()" title="Hiện/Ẩn thanh menu dọc bên trái (Ctrl+B)">☰ Menu</button>
-        <span class="sec-title" style="color:#818CF8;">01 · HỌC HÔM NAY</span>
-        <div id="en-quiz-type-pills" class="chips"></div>
-        <button type="button" id="en-quiz-gen-toggle-btn" class="btn btn-sm btn-indigo" onclick="toggleEnQuizGeneratorPanel()" title="Ẩn/hiện khung Tạo đề OpenQuizAI">⚡ Tạo đề tự động</button>
-      </div>
-      <div id="en-quiz-compact-bar" class="srs-compact-bar">
-        <div id="en-quiz-streak-pill" class="srs-compact-streak" title="Chuỗi ngày học &amp; Mục tiêu Tiếng Anh hôm nay">
-          <span class="streak-flame">🔥</span>
-          <span class="streak-days" data-streak-days>0 ngày</span>
-          <span class="streak-sep">·</span>
-          <span id="en-quiz-today-goal">Hôm nay: 0/15</span>
-          <span class="streak-mini-bar"><i data-streak-bar style="width:0%"></i></span>
-        </div>
-        <div id="en-quiz-srs-pills" class="srs-compact-pills"></div>
-        <div class="srs-compact-topic">
-          <select id="en-quiz-cat-filter" class="sel" data-no-filter-menu="1" onchange="onEnQuizFilterChange()">
-            <option value="ALL">Chủ đề: Tất cả</option>
-            <option value="Giao tiếp & Hội thoại">Giao tiếp &amp; Hội thoại</option>
-            <option value="Lexical Chunks (Cụm từ nối)">Lexical Chunks (Cụm từ nối)</option>
-            <option value="Biến tần & Phần cứng">Biến tần &amp; Phần cứng</option>
-            <option value="PLC & Tự động hóa">PLC &amp; Tự động hóa</option>
-            <option value="Mạng truyền thông">Mạng truyền thông</option>
-            <option value="Giao tiếp Phỏng vấn">Giao tiếp Phỏng vấn</option>
-          </select>
-        </div>
+        <span class="sec-title" style="color:#818CF8;">01 · LỘ TRÌNH THEO NGÀY</span>
       </div>
       <div class="scroll-view">
         <div id="en-quiz-container" class="en-hub-wrap"></div>
@@ -439,20 +416,20 @@
           <input id="en-bank-search-input" class="inp" type="text" oninput="onEnBankFilterChange()" placeholder="Tìm thuật ngữ, IPA, Collocations, nghĩa Việt..." />
           <button id="en-bank-search-clear" class="search-x hidden" onclick="clearEnBankSearch()">×</button>
         </div>
-        <button type="button" class="btn btn-sm btn-indigo" onclick="openEnVocabEditorModal()">+ Thêm Từ / Chunk</button>
-        <button type="button" class="btn btn-sm" onclick="enterWorkspace('english', 'en-quiz')">🧠 Ôn Flashcard SRS</button>
+        <button type="button" class="btn btn-sm btn-indigo" onclick="openEnVocabEditorModal()">+ Thêm Từ</button>
+        <button type="button" class="btn btn-sm" onclick="enterWorkspace('english', 'en-quiz')">Về Lộ trình Ngày</button>
       </div>
       <div id="en-vocab-ingest-bar" class="en-ingest-bar">
-        <span class="en-ingest-bar-lbl">⚡ NẠP TỪ NHANH:</span>
+        <span class="en-ingest-bar-lbl">NẠP TỪ ĐIỂN:</span>
         <div id="en-ingest-mode-pills" class="chips"></div>
-        <button type="button" id="en-ingest-close-btn" class="btn btn-sm hidden" onclick="toggleVocabIngestDrawer(false)" style="margin-left:auto;">✕ Thu gọn</button>
+        <button type="button" id="en-ingest-close-btn" class="btn btn-sm hidden" onclick="toggleVocabIngestDrawer(false)" style="margin-left:auto;">Thu gọn</button>
       </div>
       <div id="en-vocab-ingest-drawer" class="en-ingest-drawer hidden">
         <div id="en-ingest-container" class="en-hub-wrap"></div>
       </div>
       <div class="split">
         <div class="list-pane">
-          <div class="list-head"><span>KHO TỪ VỰNG &amp; LEXICAL CHUNKS</span><b id="en-bank-list-count">0</b></div>
+          <div class="list-head"><span>02 · TỪ ĐIỂN &amp; KHO TỪ CŨ (GB EN)</span><b id="en-bank-list-count">0</b></div>
           <div id="en-bank-list" class="list-body"></div>
         </div>
         <div id="en-bank-detail" class="detail-pane"></div>
@@ -986,6 +963,48 @@
         <label class="lbl">Dịch câu ví dụ sang Tiếng Việt (Context VI)</label>
         <textarea id="ev-form-ex-vi" class="inp" rows="2" placeholder="VD: Kiểm tra điện trở mồi nếu biến tần báo lỗi thấp áp DC Bus."></textarea>
       </div>
+      <details style="border:1px dashed var(--line);border-radius:var(--r);padding:8px 10px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#818CF8;">⚡ Trường nâng cao Phản xạ (Sentence Chunk / Slot Swap)</summary>
+        <div class="fgrid c2" style="margin-top:8px;">
+          <div>
+            <label class="lbl">Loại thẻ (card_type)</label>
+            <select id="ev-form-card-type" class="sel">
+              <option value="chunk">chunk (Cụm khung)</option>
+              <option value="slot_swap">slot_swap (Thay biến số)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Nhãn tuần / bài (tag)</label>
+            <input id="ev-form-tag" class="inp" type="text" placeholder="VD: Tuần 1 - Ngày 1" />
+          </div>
+        </div>
+        <div style="margin-top:6px;">
+          <label class="lbl">Tình huống Tiếng Việt (situation_vi)</label>
+          <input id="ev-form-situation-vi" class="inp" type="text" placeholder="VD: Khẳng định mình sửa sâu tới mức linh kiện..." />
+        </div>
+        <div style="margin-top:6px;">
+          <label class="lbl">Câu khung Tiếng Anh (chunk_en)</label>
+          <input id="ev-form-chunk-en" class="inp mono" type="text" placeholder="VD: I troubleshoot boards down to the component level..." />
+        </div>
+        <div class="fgrid c2" style="margin-top:6px;">
+          <div>
+            <label class="lbl">Gợi ý hình ảnh (visual_cue)</label>
+            <input id="ev-form-visual-cue" class="inp" type="text" placeholder="Hình dung cảnh đang cầm que đo..." />
+          </div>
+          <div>
+            <label class="lbl">Lưu ý phát âm (phonetic_alert)</label>
+            <input id="ev-form-phonetic-alert" class="inp mono" type="text" placeholder="VD: component /kəmˈpoʊ.nənt/ (nhấn âm 2)" />
+          </div>
+        </div>
+        <div style="margin-top:6px;">
+          <label class="lbl">Từ khóa cốt lõi (keywords, ngăn cách dấu phẩy)</label>
+          <input id="ev-form-keywords" class="inp mono" type="text" placeholder="VD: troubleshoot, component level, module swapping" />
+        </div>
+        <div style="margin-top:6px;">
+          <label class="lbl">Biến số Slot Swap JSON (slots)</label>
+          <textarea id="ev-form-slots" class="inp mono" rows="2" placeholder='[{"A":"a multimeter","B":"the DC bus"}]'></textarea>
+        </div>
+      </details>
       <div class="form-foot">
         <button type="button" class="btn" onclick="closeEnVocabEditorModal()">Hủy</button>
         <button type="submit" class="btn btn-indigo">Lưu vào Kho từ vựng</button>
@@ -1087,6 +1106,289 @@
   </button>
 </nav>
 
+<!-- ================= MODAL: XUẤT REPORT WORD (.DOCX) ================= -->
+<div id="repair-report-modal" class="overlay center hidden" data-no-i18n="1">
+  <div class="modal report-modal">
+    <div class="ov-head">
+      <div class="ov-title">
+        <small>DIAGNOSTIC REPORT · COMPANY TEMPLATE (.DOCX)</small>
+        <span id="rr-modal-title">XUẤT REPORT WORD</span>
+      </div>
+      <button type="button" class="ov-x" onclick="closeRepairReportModal()" title="Đóng">×</button>
+    </div>
+
+    <div class="report-ai-bar">
+      <div class="report-ai-left">
+        <label class="report-lang-lbl" for="rr-lang-select">Ngôn ngữ nội dung:</label>
+        <select id="rr-lang-select" class="sel report-lang-sel" data-no-filter-menu="1">
+          <option value="keep">Giữ nguyên gốc</option>
+          <option value="vi">Tiếng Việt chuẩn</option>
+          <option value="en">English</option>
+        </select>
+        <button type="button" id="rr-ai-prepare-btn" class="btn btn-sm btn-report-ai" onclick="runRepairReportAiPrepare()">
+          <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.35 3.65L13 6.8l-3.65 1.35L8 11.8 6.65 8.15 3 6.8l3.65-1.35L8 1.8z"/><path d="M12.6 10.6l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45z"/></svg>
+          <span>AI tự phân loại &amp; chuốt báo cáo</span>
+        </button>
+      </div>
+      <div class="report-ai-right">
+        <span id="rr-status-pill" class="rr-status-pill">Sẵn sàng</span>
+      </div>
+    </div>
+
+    <div class="ov-body report-body" id="rr-modal-body">
+      <input type="hidden" id="rr-case-id" />
+
+      <!-- 1. Thông tin thiết bị & Dự án -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>I. GENERAL INCOMING CHECK · THÔNG TIN THIẾT BỊ &amp; DỰ ÁN</span>
+        </div>
+        <div class="fgrid c3">
+          <div>
+            <label class="lbl" for="rr-checked-date">Checked date</label>
+            <input id="rr-checked-date" class="inp mono" type="text" placeholder="YYYY-MM-DD" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-person-in-charge">PERSON IN CHARGE</label>
+            <input id="rr-person-in-charge" class="inp mono" type="text" value="NGUYENCONGCHINH" oninput="updateReportFilenamePreview()" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-project-number">Project number (DRF...)</label>
+            <input id="rr-project-number" class="inp mono" type="text" placeholder="VD: DRF128 hoặc 202610289009" oninput="updateReportFilenamePreview()" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-manufacturer">MANUFACTURER</label>
+            <input id="rr-manufacturer" class="inp mono" type="text" placeholder="VD: YASKAWA" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-family">FAMILY</label>
+            <input id="rr-family" class="inp mono" type="text" placeholder="VD: A1000" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-mat-no">MAT-No</label>
+            <input id="rr-mat-no" class="inp mono" type="text" placeholder="VD: CIMR-AB4A0044FBA" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-device-name">Device Name</label>
+            <input id="rr-device-name" class="inp" type="text" placeholder="VD: 22KW/18.5KW INVERTER" />
+          </div>
+          <div>
+            <label class="lbl" for="rr-serial-no">Serial-No</label>
+            <input id="rr-serial-no" class="inp mono" type="text" placeholder="Nhập số Serial trên tem máy..." />
+          </div>
+          <div>
+            <label class="lbl" for="rr-firmware-version">Firmware Version</label>
+            <input id="rr-firmware-version" class="inp mono" type="text" placeholder="VD: V1.04 / PRG..." />
+          </div>
+          <div>
+            <label class="lbl" for="rr-mobile-number">Mobile number</label>
+            <input id="rr-mobile-number" class="inp mono" type="text" placeholder="SĐT khách hàng / liên hệ..." />
+          </div>
+          <div class="span2">
+            <label class="lbl" for="rr-fault-code">Device fault code</label>
+            <input id="rr-fault-code" class="inp mono" type="text" placeholder="VD: UV1, COF, oL1..." />
+          </div>
+          <div class="span3">
+            <label class="lbl" for="rr-fault-description">Device fault description</label>
+            <textarea id="rr-fault-description" class="inp rr-auto-ta" rows="2" placeholder="Mô tả ngắn hiện tượng lỗi khách báo / khi tiếp nhận..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Basic information -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>1. BASIC INFORMATION (THÔNG TIN CƠ BẢN THIẾT BỊ &amp; NGOẠI QUAN)</span>
+          <button type="button" id="rr-ai-basic-btn" class="btn btn-sm btn-rr-ai-mini" onclick="runRepairReportAiBasicInfo()" title="Để AI tra cứu ngắn gọn thông số/chức năng cơ bản của thiết bị theo mã máy">
+            <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8l1.35 3.65L13 6.8l-3.65 1.35L8 11.8 6.65 8.15 3 6.8l3.65-1.35L8 1.8z"/><path d="M12.6 10.6l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45z"/></svg>
+            <span>AI điền thông tin thiết bị</span>
+          </button>
+        </div>
+        <textarea id="rr-basic-info" class="inp rr-auto-ta" rows="3" placeholder="Thông tin cơ bản ngắn gọn về thiết bị (loại máy, công suất/điện áp, ứng dụng) &amp; ngoại quan tiếp nhận..."></textarea>
+      </section>
+
+      <!-- 3. Measure by MULTIMETER (14 mục cố định) -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>2. MEASURE BY MULTIMETER (BẢNG 14 MỤC ĐO NGUỘI CỐ ĐỊNH)</span>
+        </div>
+        <div class="rr-table-wrap">
+          <table class="rr-table rr-mm-table">
+            <colgroup>
+              <col style="width:44px;" />
+              <col style="width:142px;" />
+              <col />
+              <col style="width:116px;" />
+              <col style="width:240px;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>NO.</th>
+                <th>AREA</th>
+                <th>DESCRIPTION</th>
+                <th>RESULT</th>
+                <th>ABNORMAL POINTS</th>
+              </tr>
+            </thead>
+            <tbody id="rr-mm-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 4. Chi tiết, Cấp nguồn & Kế hoạch sửa chữa -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>DETAIL, SUPPLY POWER &amp; REPAIR PLAN</span>
+        </div>
+        <div class="stack">
+          <div>
+            <label class="lbl" for="rr-detail-desc">DETAIL COULD BE DESCRIBE HERE</label>
+            <textarea id="rr-detail-desc" class="inp rr-auto-ta" rows="4" placeholder="Mô tả chi tiết quá trình khoanh vùng, nguyên nhân gốc rễ, cách khắc phục..."></textarea>
+          </div>
+          <div>
+            <label class="lbl" for="rr-supply-power">3. Supply power (Cấp nguồn)</label>
+            <textarea id="rr-supply-power" class="inp rr-auto-ta" rows="3" placeholder="Cấp nguồn 380VAC / DC Bus, đo xung Gate, chạy thử, lưu ý an toàn..."></textarea>
+          </div>
+          <div>
+            <label class="lbl" for="rr-repair-plan">4. Repair plan (Kế hoạch sửa chữa)</label>
+            <textarea id="rr-repair-plan" class="inp rr-auto-ta" rows="3" placeholder="Các bước thay thế linh kiện, kiểm tra lại trước khi bàn giao..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Danh sách linh kiện & Thời gian -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>5. TEST / REPAIR PART LIST (DANH SÁCH LINH KIỆN)</span>
+          <button type="button" class="btn btn-sm" onclick="addReportPartRow()">
+            <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+            <span>Thêm dòng</span>
+          </button>
+        </div>
+        <div class="rr-table-wrap">
+          <table class="rr-table">
+            <colgroup>
+              <col style="width:44px;" />
+              <col style="width:170px;" />
+              <col />
+              <col style="width:90px;" />
+              <col style="width:175px;" />
+              <col style="width:38px;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>NO.</th>
+                <th>PARTNUMBER</th>
+                <th>DESCRIPTION</th>
+                <th>QUANTITY</th>
+                <th>POSITION / PRICE</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rr-parts-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="report-sec-head" style="margin-top:14px;">
+          <span>6. DIAGNOSTIC / TEST / REPAIR TIME RECORD (THỜI GIAN SỬA CHỮA)</span>
+          <button type="button" class="btn btn-sm" onclick="addReportTimeRow()">
+            <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+            <span>Thêm dòng</span>
+          </button>
+        </div>
+        <div class="rr-table-wrap">
+          <table class="rr-table">
+            <colgroup>
+              <col style="width:44px;" />
+              <col style="width:130px;" />
+              <col />
+              <col style="width:90px;" />
+              <col style="width:120px;" />
+              <col style="width:38px;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>NO.</th>
+                <th>DATE</th>
+                <th>TASK DESCRIPTION</th>
+                <th>HOUR</th>
+                <th>LEVEL</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rr-time-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 6. Hình ảnh đính kèm báo cáo -->
+      <section class="report-sec">
+        <div class="report-sec-head">
+          <span>HÌNH ẢNH ĐÍNH KÈM BÁO CÁO (<span id="rr-images-count">0/0</span>)</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm" onclick="toggleAllReportImages(true)">Chọn tất cả</button>
+            <button type="button" class="btn btn-sm" onclick="toggleAllReportImages(false)">Bỏ chọn tất cả</button>
+          </div>
+        </div>
+        <div id="rr-images-grid" class="rr-img-grid"></div>
+      </section>
+    </div>
+
+    <div class="report-foot">
+      <div class="report-foot-meta">
+        <div class="rr-filename-wrap" title="Nhập tên file Word tùy ý (tự động gắn đuôi .docx)">
+          <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.8H4.2A1.2 1.2 0 0 0 3 3v10a1.2 1.2 0 0 0 1.2 1.2h7.6A1.2 1.2 0 0 0 13 13V5.3L9.5 1.8z"/><path d="M9.5 1.8V5.3H13"/></svg>
+          <label class="rr-filename-lbl" for="rr-filename-input">Tên file:</label>
+          <input id="rr-filename-input" class="inp mono rr-filename-inp" type="text" spellcheck="false" placeholder="Tự động theo Project / Mã ca" oninput="onReportFilenameManualInput()" />
+          <span class="rr-filename-ext mono">.docx</span>
+        </div>
+      </div>
+      <div class="report-foot-acts">
+        <button type="button" class="btn" onclick="closeRepairReportModal()">Đóng</button>
+        <button type="button" id="rr-save-draft-btn" class="btn" onclick="saveRepairReportDraft()">Lưu nháp thông tin</button>
+        <button type="button" id="rr-export-word-btn" class="btn btn-report-export" onclick="exportRepairReportWord()">
+          <svg class="rr-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2v7.6M4.8 7.2 8 10.4l3.2-3.2"/><path d="M2.8 12.2v1.1A1.2 1.2 0 0 0 4 14.5h8a1.2 1.2 0 0 0 1.2-1.2v-1.1"/></svg>
+          <span>Tải file Word (.docx)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: NẠP NGÀY MỚI (JSON ROADMAP) ================= -->
+<div id="en-roadmap-import-modal" class="overlay center hidden">
+  <div class="modal narrow" style="max-width:760px;">
+    <div class="ov-head">
+      <div class="ov-title"><small>04 // ENG · LỘ TRÌNH THEO NGÀY</small><span>NẠP NGÀY MỚI (JSON)</span></div>
+      <button type="button" class="ov-x" onclick="closeRoadmapImportModal()">×</button>
+    </div>
+    <div class="ov-body form">
+      <div class="fgrid c2" style="align-items:end;">
+        <div>
+          <label class="lbl">Tên Ngày mặc định (nếu JSON thiếu "tag")</label>
+          <input id="rm-imp-day-name" class="inp" type="text" placeholder="VD: Tuần 1 - Ngày 2" oninput="onRoadmapImportInput()" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="btn btn-sm" onclick="copyRoadmapJsonTemplate()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy mẫu JSON chuẩn</span>
+          </button>
+        </div>
+      </div>
+      <div>
+        <label class="lbl">Dán mảng JSON bài học theo Ngày *</label>
+        <textarea id="rm-imp-json" class="inp mono" rows="8" spellcheck="false" placeholder='[{"id":"w1_d2_01","tag":"Tuần 1 - Ngày 2","card_type":"chunk","situation_vi":"...","chunk_en":"...","keywords":["..."],"slot_swaps":[]}]' oninput="onRoadmapImportInput()"></textarea>
+      </div>
+      <div id="rm-imp-status" class="rm-imp-status">Dán mảng JSON các câu học theo ngày (chunk / slot_swap) để kiểm tra tự động.</div>
+      <div id="rm-imp-preview" class="rm-imp-preview"></div>
+      <div class="form-foot">
+        <button type="button" class="btn" onclick="closeRoadmapImportModal()">Hủy</button>
+        <button type="button" id="rm-imp-submit-btn" class="btn btn-indigo" disabled onclick="submitRoadmapImportJson()">Nạp vào Lộ trình</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ================= MODAL: MOBILE QR & CLOUD SYNC (DESKTOP TOPBAR) ================= -->
 <div id="mobile-sync-modal" class="overlay center hidden">
   <div class="modal narrow" style="max-width:740px;">
@@ -1098,19 +1400,21 @@
   </div>
 </div>
 
-<script src="/static/js/core_store.js?v=11"></script>
-<script src="/static/js/01-core.js?v=18"></script>
-<script src="/static/js/02-boot.js?v=17"></script>
-<script src="/static/js/03-views.js?v=15"></script>
-<script src="/static/js/04-media.js?v=13"></script>
+<script src="/static/js/core_store.js?v=13"></script>
+<script src="/static/js/01-core.js?v=21"></script>
+<script src="/static/js/02-boot.js?v=20"></script>
+<script src="/static/js/03-views.js?v=16"></script>
+<script src="/static/js/04-media.js?v=14"></script>
 <script src="/static/js/05-split.js?v=10"></script>
-<script src="/static/js/06-reference.js?v=12"></script>
+<script src="/static/js/06-reference.js?v=13"></script>
 <script src="/static/js/07-flashcards.js?v=17"></script>
-<script src="/static/js/08-data.js?v=14"></script>
-<script src="/static/js/09-english.js?v=22"></script>
-<script src="/static/js/10-english-hub.js?v=16"></script>
+<script src="/static/js/08-data.js?v=19"></script>
+<script src="/static/js/tts-service.js?v=1"></script>
+<script src="/static/js/09-english.js?v=24"></script>
+<script src="/static/js/10-english-hub.js?v=18"></script>
+<script src="/static/js/11-english-reflex.js?v=2"></script>
 <script src="/static/a11y.js?v=8"></script>
 <script src="/static/ui.js?v=11"></script>
-<script src="/static/js/mobile_shell.js?v=13"></script>
+<script src="/static/js/mobile_shell.js?v=14"></script>
 </body>
 </html>
