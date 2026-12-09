@@ -15,9 +15,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./static/icons/icon-nc-192.png" />
   <link rel="stylesheet" href="./static/fonts.css?v=1" />
   <script>try{if(localStorage.getItem("mrl-theme")==="light"){document.documentElement.dataset.theme="light";var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.setAttribute("content","#FFFFFF");}if(localStorage.getItem("mrl-en-mode")!=="0")document.documentElement.classList.add("en-mode-on");if(localStorage.getItem("mrl-app-lang")==="en")document.documentElement.dataset.lang="en";}catch(e){}</script>
-  <link rel="stylesheet" href="./static/styles.css?v=48" />
+  <link rel="stylesheet" href="./static/styles.css?v=49" />
   <link rel="stylesheet" href="./static/mobile.css?v=25" />
-  <meta name="mrl-build" content="20261207064009" />
+  <meta name="mrl-build" content="20261209070932" />
 </head>
 <body spellcheck="false">
 <input type="file" id="excel-import-input" accept=".xlsx,.xlsm" class="hidden" />
@@ -897,95 +897,111 @@
     </div>
     <form id="en-vocab-edit-form" class="ov-body form" onsubmit="submitEnVocabEditorForm(event)">
       <input type="hidden" id="ev-form-id" />
-      <div class="fgrid c2">
-        <div>
-          <label class="lbl">Thuật ngữ / Cụm Lexical Chunk Tiếng Anh *</label>
-          <div style="display:flex;gap:6px;">
-            <input id="ev-form-term" class="inp mono" type="text" required placeholder="VD: Inrush current hoặc Regarding the wiring diagram..." />
-            <button type="button" class="btn btn-sm btn-indigo" onclick="magicFillVocabModal()" title="Tự động điền IPA, loại từ, collocations và câu ví dụ">✨ Magic Fill</button>
+      <input type="hidden" id="ev-form-mode" value="legacy" />
+      <div id="ev-legacy-fields">
+        <div class="fgrid c2">
+          <div>
+            <label class="lbl">Thuật ngữ / Cụm Lexical Chunk Tiếng Anh *</label>
+            <div style="display:flex;gap:6px;">
+              <input id="ev-form-term" class="inp mono" type="text" required placeholder="VD: Inrush current hoặc Regarding the wiring diagram..." />
+              <button type="button" class="btn btn-sm btn-indigo" onclick="magicFillVocabModal()" title="Tự động điền IPA, loại từ, collocations và câu ví dụ">✨ Magic Fill</button>
+            </div>
+          </div>
+          <div>
+            <label class="lbl">Phiên âm IPA (tùy chọn)</label>
+            <input id="ev-form-ipa" class="inp mono" type="text" placeholder="VD: /ˈɪnrʌʃ ˈkʌrənt/" />
+          </div>
+        </div>
+        <div class="fgrid c3">
+          <div>
+            <label class="lbl">Loại từ (Word Class)</label>
+            <select id="ev-form-word-class" class="sel">
+              <option value="Noun">Noun</option>
+              <option value="Verb">Verb</option>
+              <option value="Adj">Adj</option>
+              <option value="Lexical Chunk">Lexical Chunk</option>
+              <option value="Collocation">Collocation</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Phân loại *</label>
+            <select id="ev-form-category" class="sel" required>
+              <option value="Giao tiếp & Hội thoại">Giao tiếp &amp; Hội thoại</option>
+              <option value="Lexical Chunks (Cụm từ nối)">Lexical Chunks (Cụm từ nối)</option>
+              <option value="Biến tần & Phần cứng">Biến tần &amp; Phần cứng</option>
+              <option value="PLC & Tự động hóa">PLC &amp; Tự động hóa</option>
+              <option value="Mạng truyền thông">Mạng truyền thông</option>
+              <option value="Giao tiếp Phỏng vấn">Giao tiếp Phỏng vấn</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Mức SRS</label>
+            <select id="ev-form-status" class="sel">
+              <option value="new">Từ mới (New)</option>
+              <option value="learning">Đang học (Learning)</option>
+              <option value="review">Ôn tập (Review)</option>
+              <option value="mastered">Đã làm chủ (Mastered)</option>
+            </select>
+          </div>
+        </div>
+        <div class="fgrid c2">
+          <div>
+            <label class="lbl">Cụm từ hay đi kèm (Collocations)</label>
+            <input id="ev-form-collocations" class="inp mono" type="text" placeholder="VD: limit inrush current, high inrush current" />
+          </div>
+          <div>
+            <label class="lbl">Liên kết ca bệnh (MRL/PLC/NET)</label>
+            <input id="ev-form-source" class="inp mono" type="text" placeholder="VD: REP-001, PLC-004, NET-001" />
           </div>
         </div>
         <div>
-          <label class="lbl">Phiên âm IPA (tùy chọn)</label>
-          <input id="ev-form-ipa" class="inp mono" type="text" placeholder="VD: /ˈɪnrʌʃ ˈkʌrənt/" />
+          <label class="lbl">Nghĩa Tiếng Việt &amp; Cách dùng trong kỹ thuật *</label>
+          <input id="ev-form-meaning" class="inp" type="text" required placeholder="VD: Điện trở mồi nạp tụ DC Bus" />
+        </div>
+        <div>
+          <label class="lbl">Câu ví dụ Tiếng Anh thực tế (Context EN)</label>
+          <textarea id="ev-form-ex-en" class="inp" rows="2" placeholder="VD: Check the pre-charge resistor if the VFD trips on DC bus undervoltage."></textarea>
+        </div>
+        <div>
+          <label class="lbl">Dịch câu ví dụ sang Tiếng Việt (Context VI)</label>
+          <textarea id="ev-form-ex-vi" class="inp" rows="2" placeholder="VD: Kiểm tra điện trở mồi nếu biến tần báo lỗi thấp áp DC Bus."></textarea>
         </div>
       </div>
-      <div class="fgrid c3">
-        <div>
-          <label class="lbl">Loại từ (Word Class)</label>
-          <select id="ev-form-word-class" class="sel">
-            <option value="Noun">Noun</option>
-            <option value="Verb">Verb</option>
-            <option value="Adj">Adj</option>
-            <option value="Lexical Chunk">Lexical Chunk</option>
-            <option value="Collocation">Collocation</option>
-          </select>
+      <details id="ev-reflex-details" style="border:1px dashed var(--line);border-radius:var(--r);padding:8px 10px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#818CF8;">Trường nâng cao Phản xạ (Sentence Chunk / Slot Swap)</summary>
+        <div style="margin-top:8px;">
+          <label class="lbl">Câu Tiếng Anh (chunk_en) *</label>
+          <textarea id="ev-form-chunk-en" class="inp mono" rows="2" placeholder="VD: I troubleshoot boards down to the component level..."></textarea>
         </div>
-        <div>
-          <label class="lbl">Phân loại *</label>
-          <select id="ev-form-category" class="sel" required>
-            <option value="Giao tiếp & Hội thoại">Giao tiếp &amp; Hội thoại</option>
-            <option value="Lexical Chunks (Cụm từ nối)">Lexical Chunks (Cụm từ nối)</option>
-            <option value="Biến tần & Phần cứng">Biến tần &amp; Phần cứng</option>
-            <option value="PLC & Tự động hóa">PLC &amp; Tự động hóa</option>
-            <option value="Mạng truyền thông">Mạng truyền thông</option>
-            <option value="Giao tiếp Phỏng vấn">Giao tiếp Phỏng vấn</option>
-          </select>
+        <div style="margin-top:6px;">
+          <label class="lbl">Tình huống / Nghĩa Tiếng Việt (situation_vi) *</label>
+          <textarea id="ev-form-situation-vi" class="inp" rows="2" placeholder="VD: Khẳng định mình sửa sâu tới mức linh kiện..."></textarea>
         </div>
-        <div>
+        <div class="fgrid c3" style="margin-top:8px;">
+          <div>
+            <label class="lbl">Ngày học (lesson_day)</label>
+            <input id="ev-form-lesson-day" class="inp" type="text" placeholder="VD: Tuần 1 - Ngày 2" />
+          </div>
+          <div>
+            <label class="lbl">Nhãn nhóm (tag)</label>
+            <input id="ev-form-tag" class="inp" type="text" placeholder="VD: Tuần 1 - Cứu nguy" />
+          </div>
+          <div>
+            <label class="lbl">Loại thẻ (card_type)</label>
+            <select id="ev-form-card-type" class="sel" onchange="onVocabModalCardTypeChange()">
+              <option value="chunk">chunk (Cụm khung)</option>
+              <option value="slot_swap">slot_swap (Thay biến số)</option>
+            </select>
+          </div>
+        </div>
+        <div id="ev-rm-status-wrap" class="hidden" style="margin-top:6px;">
           <label class="lbl">Mức SRS</label>
-          <select id="ev-form-status" class="sel">
+          <select id="ev-form-rm-status" class="sel">
             <option value="new">Từ mới (New)</option>
             <option value="learning">Đang học (Learning)</option>
             <option value="review">Ôn tập (Review)</option>
             <option value="mastered">Đã làm chủ (Mastered)</option>
           </select>
-        </div>
-      </div>
-      <div class="fgrid c2">
-        <div>
-          <label class="lbl">Cụm từ hay đi kèm (Collocations)</label>
-          <input id="ev-form-collocations" class="inp mono" type="text" placeholder="VD: limit inrush current, high inrush current" />
-        </div>
-        <div>
-          <label class="lbl">Liên kết ca bệnh (MRL/PLC/NET)</label>
-          <input id="ev-form-source" class="inp mono" type="text" placeholder="VD: REP-001, PLC-004, NET-001" />
-        </div>
-      </div>
-      <div>
-        <label class="lbl">Nghĩa Tiếng Việt &amp; Cách dùng trong kỹ thuật *</label>
-        <input id="ev-form-meaning" class="inp" type="text" required placeholder="VD: Điện trở mồi nạp tụ DC Bus" />
-      </div>
-      <div>
-        <label class="lbl">Câu ví dụ Tiếng Anh thực tế (Context EN)</label>
-        <textarea id="ev-form-ex-en" class="inp" rows="2" placeholder="VD: Check the pre-charge resistor if the VFD trips on DC bus undervoltage."></textarea>
-      </div>
-      <div>
-        <label class="lbl">Dịch câu ví dụ sang Tiếng Việt (Context VI)</label>
-        <textarea id="ev-form-ex-vi" class="inp" rows="2" placeholder="VD: Kiểm tra điện trở mồi nếu biến tần báo lỗi thấp áp DC Bus."></textarea>
-      </div>
-      <details style="border:1px dashed var(--line);border-radius:var(--r);padding:8px 10px;">
-        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#818CF8;">⚡ Trường nâng cao Phản xạ (Sentence Chunk / Slot Swap)</summary>
-        <div class="fgrid c2" style="margin-top:8px;">
-          <div>
-            <label class="lbl">Loại thẻ (card_type)</label>
-            <select id="ev-form-card-type" class="sel">
-              <option value="chunk">chunk (Cụm khung)</option>
-              <option value="slot_swap">slot_swap (Thay biến số)</option>
-            </select>
-          </div>
-          <div>
-            <label class="lbl">Nhãn tuần / bài (tag)</label>
-            <input id="ev-form-tag" class="inp" type="text" placeholder="VD: Tuần 1 - Ngày 1" />
-          </div>
-        </div>
-        <div style="margin-top:6px;">
-          <label class="lbl">Tình huống Tiếng Việt (situation_vi)</label>
-          <input id="ev-form-situation-vi" class="inp" type="text" placeholder="VD: Khẳng định mình sửa sâu tới mức linh kiện..." />
-        </div>
-        <div style="margin-top:6px;">
-          <label class="lbl">Câu khung Tiếng Anh (chunk_en)</label>
-          <input id="ev-form-chunk-en" class="inp mono" type="text" placeholder="VD: I troubleshoot boards down to the component level..." />
         </div>
         <div class="fgrid c2" style="margin-top:6px;">
           <div>
@@ -1001,14 +1017,14 @@
           <label class="lbl">Từ khóa cốt lõi (keywords, ngăn cách dấu phẩy)</label>
           <input id="ev-form-keywords" class="inp mono" type="text" placeholder="VD: troubleshoot, component level, module swapping" />
         </div>
-        <div style="margin-top:6px;">
+        <div id="ev-slots-wrap" style="margin-top:6px;">
           <label class="lbl">Biến số Slot Swap JSON (slots)</label>
           <textarea id="ev-form-slots" class="inp mono" rows="2" placeholder='[{"A":"a multimeter","B":"the DC bus"}]'></textarea>
         </div>
       </details>
       <div class="form-foot">
         <button type="button" class="btn" onclick="closeEnVocabEditorModal()">Hủy</button>
-        <button type="submit" class="btn btn-indigo">Lưu vào Kho từ vựng</button>
+        <button type="submit" id="ev-form-submit-btn" class="btn btn-indigo">Lưu vào Kho từ vựng</button>
       </div>
     </form>
   </div>
@@ -1401,7 +1417,7 @@
   </div>
 </div>
 
-<script src="./static/js/core_store.js?v=14"></script>
+<script src="./static/js/core_store.js?v=15"></script>
 <script src="./static/js/01-core.js?v=22"></script>
 <script src="./static/js/02-boot.js?v=21"></script>
 <script src="./static/js/03-views.js?v=16"></script>
@@ -1412,7 +1428,7 @@
 <script src="./static/js/08-data.js?v=19"></script>
 <script src="./static/js/tts-service.js?v=1"></script>
 <script src="./static/js/09-english.js?v=24"></script>
-<script src="./static/js/10-english-hub.js?v=18"></script>
+<script src="./static/js/10-english-hub.js?v=19"></script>
 <script src="./static/js/11-english-reflex.js?v=3"></script>
 <script src="./static/a11y.js?v=8"></script>
 <script src="./static/ui.js?v=11"></script>

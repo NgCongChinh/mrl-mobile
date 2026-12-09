@@ -1,7 +1,7 @@
 # NC38 — Standalone Mobile PWA (`mobile_dist/`)
 
-- **Build ID:** `20261207064009`
-- **Bundled Records:** `96` records + `67` SRS cards
+- **Build ID:** `20261209070932`
+- **Bundled Records:** `99` records + `77` SRS cards
 
 ## Cách xuất bản để dùng độc lập mọi nơi khi tắt máy tính
 1. **GitHub Pages:** Đẩy toàn bộ nội dung thư mục `mobile_dist/` lên branch `gh-pages` hoặc thư mục `/docs` của repo GitHub.

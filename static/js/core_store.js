@@ -3388,15 +3388,57 @@
       if (idx < 0) return _jsonResponse({ detail: 'Card not found' }, 404);
       if (m === 'PUT') {
         const prev = _sanitizeEnglishCardForPersist(snap.english_cards[idx]);
-        const extBody = _normalizeEnglishCardExtendedJS(body);
+        const mergedForExt = { ...prev, ...body, id: cid };
+        const extBody = _normalizeEnglishCardExtendedJS(mergedForExt);
+        let nextTerm = String(body.term !== undefined ? body.term : prev.term || '').trim();
+        let nextMeaning = String(body.meaning_vi !== undefined ? body.meaning_vi : prev.meaning_vi || '').trim();
+        let nextExEn = String(body.example_en !== undefined ? body.example_en : prev.example_en || '').trim();
+        let nextExVi = String(body.example_vi !== undefined ? body.example_vi : prev.example_vi || '').trim();
+        let nextChunk = body.chunk_en !== undefined && body.chunk_en !== null ? extBody.chunk_en : prev.chunk_en;
+        let nextSit = body.situation_vi !== undefined && body.situation_vi !== null ? extBody.situation_vi : prev.situation_vi;
+
+        if (_isRoadmapCardJS(mergedForExt)) {
+          const oldTerm = String(prev.term || '').trim();
+          const oldChunk = String(prev.chunk_en || '').trim();
+          const oldMeaning = String(prev.meaning_vi || '').trim();
+          const oldSit = String(prev.situation_vi || '').trim();
+          const chunkChanged = Boolean(nextChunk) && nextChunk !== oldChunk;
+          const termChanged = Boolean(nextTerm) && nextTerm !== oldTerm;
+          if (chunkChanged && !termChanged) {
+            nextTerm = nextChunk;
+            nextExEn = nextChunk;
+          } else if (termChanged && !chunkChanged) {
+            nextChunk = nextTerm;
+            if (!nextExEn || nextExEn === oldChunk || nextExEn === oldTerm) nextExEn = nextTerm;
+          } else if (!nextChunk && nextTerm) {
+            nextChunk = nextTerm;
+          }
+
+          const sitChanged = Boolean(nextSit) && nextSit !== oldSit;
+          const meaningChanged = Boolean(nextMeaning) && nextMeaning !== oldMeaning;
+          if (sitChanged && !meaningChanged) {
+            nextMeaning = nextSit;
+            nextExVi = nextSit;
+          } else if (meaningChanged && !sitChanged) {
+            nextSit = nextMeaning;
+            if (!nextExVi || nextExVi === oldSit || nextExVi === oldMeaning) nextExVi = nextMeaning;
+          } else if (!nextSit && nextMeaning) {
+            nextSit = nextMeaning;
+          }
+        }
+
         snap.english_cards[idx] = _sanitizeEnglishCardForPersist({
           ...prev,
           ...body,
           id: cid,
+          term: nextTerm || nextChunk || prev.term,
+          meaning_vi: nextMeaning || nextSit || prev.meaning_vi,
+          example_en: nextExEn || nextChunk,
+          example_vi: nextExVi || nextSit,
           tag: body.tag !== undefined && body.tag !== null ? extBody.tag : prev.tag,
           card_type: body.card_type !== undefined && body.card_type !== null ? extBody.card_type : prev.card_type,
-          situation_vi: body.situation_vi !== undefined && body.situation_vi !== null ? extBody.situation_vi : prev.situation_vi,
-          chunk_en: body.chunk_en !== undefined && body.chunk_en !== null ? extBody.chunk_en : prev.chunk_en,
+          situation_vi: nextSit,
+          chunk_en: nextChunk,
           visual_cue: body.visual_cue !== undefined && body.visual_cue !== null ? extBody.visual_cue : prev.visual_cue,
           phonetic_alert: body.phonetic_alert !== undefined && body.phonetic_alert !== null ? extBody.phonetic_alert : prev.phonetic_alert,
           keywords: body.keywords !== undefined && body.keywords !== null ? extBody.keywords : prev.keywords,

@@ -1768,33 +1768,84 @@ async function deleteEnVocabBankItem(cardId) {
 }
 
 // ---- Modal Thêm / Sửa Thẻ SRS + Magic Fill ----
+function onVocabModalCardTypeChange() {
+  const mode = document.getElementById('ev-form-mode')?.value || 'legacy';
+  const typeVal = document.getElementById('ev-form-card-type')?.value || 'chunk';
+  const slotsText = (document.getElementById('ev-form-slots')?.value || '').trim();
+  const slotsWrap = document.getElementById('ev-slots-wrap');
+  if (!slotsWrap) return;
+  if (mode === 'roadmap') {
+    slotsWrap.classList.toggle('hidden', typeVal !== 'slot_swap' && !slotsText);
+  } else {
+    slotsWrap.classList.remove('hidden');
+  }
+}
+
 function openEnVocabEditorModal(cardId = null) {
   if (typeof flushUniFieldEdit === 'function') flushUniFieldEdit();
   const modal = document.getElementById('en-vocab-edit-modal');
   if (!modal) return;
   const cur = cardId ? (state.englishCards || []).find((x) => String(x.id) === String(cardId)) : null;
+  const isRoadmap = Boolean(cur && typeof isRoadmapCard === 'function' && isRoadmapCard(cur));
+
+  const formEl = document.getElementById('en-vocab-edit-form');
+  const modeEl = document.getElementById('ev-form-mode');
+  const detailsEl = document.getElementById('ev-reflex-details');
+  const rmStatusWrap = document.getElementById('ev-rm-status-wrap');
+  const submitBtn = document.getElementById('ev-form-submit-btn');
+
+  if (modeEl) modeEl.value = isRoadmap ? 'roadmap' : 'legacy';
+  if (formEl) formEl.classList.toggle('is-roadmap-edit', isRoadmap);
+  if (rmStatusWrap) rmStatusWrap.classList.toggle('hidden', !isRoadmap);
+  if (detailsEl) detailsEl.open = isRoadmap;
+
   document.getElementById('ev-form-id').value = cur ? String(cur.id) : '';
-  document.getElementById('ev-form-term').value = cur ? (cur.term || '') : '';
+  const termEl = document.getElementById('ev-form-term');
+  const meaningEl = document.getElementById('ev-form-meaning');
+  const catEl = document.getElementById('ev-form-category');
+  const chunkEl = document.getElementById('ev-form-chunk-en');
+  const sitEl = document.getElementById('ev-form-situation-vi');
+  const lessonDayEl = document.getElementById('ev-form-lesson-day');
+  const rmStEl = document.getElementById('ev-form-rm-status');
+
+  if (termEl) {
+    termEl.value = cur ? (cur.term || '') : '';
+    termEl.required = !isRoadmap;
+  }
   document.getElementById('ev-form-ipa').value = cur ? (cur.ipa || '') : '';
   const wcEl = document.getElementById('ev-form-word-class');
   if (wcEl) wcEl.value = cur ? (cur.word_class || 'Noun') : 'Noun';
-  const catEl = document.getElementById('ev-form-category');
   if (catEl) {
     const fallbackCat = state.enBankFilters.category !== 'ALL' ? state.enBankFilters.category : 'PLC & Tự động hóa';
     catEl.value = cur ? cur.category : fallbackCat;
+    catEl.required = !isRoadmap;
   }
   const stEl = document.getElementById('ev-form-status');
   if (stEl) stEl.value = cur ? (cur.srs_stage || 'new') : 'new';
+  if (rmStEl) rmStEl.value = cur ? (cur.srs_stage || 'new') : 'new';
   const colEl = document.getElementById('ev-form-collocations');
   if (colEl) colEl.value = cur ? (cur.collocations || '') : '';
   document.getElementById('ev-form-source').value = cur ? (cur.linked_record_id || '') : '';
-  document.getElementById('ev-form-meaning').value = cur ? (cur.meaning_vi || '') : '';
+  if (meaningEl) {
+    meaningEl.value = cur ? (cur.meaning_vi || '') : '';
+    meaningEl.required = !isRoadmap;
+  }
   document.getElementById('ev-form-ex-en').value = cur ? (cur.example_en || '') : '';
   document.getElementById('ev-form-ex-vi').value = cur ? (cur.example_vi || '') : '';
   if (document.getElementById('ev-form-card-type')) document.getElementById('ev-form-card-type').value = cur ? (cur.card_type || 'chunk') : 'chunk';
   if (document.getElementById('ev-form-tag')) document.getElementById('ev-form-tag').value = cur ? (cur.tag || '') : '';
-  if (document.getElementById('ev-form-situation-vi')) document.getElementById('ev-form-situation-vi').value = cur ? (cur.situation_vi || '') : '';
-  if (document.getElementById('ev-form-chunk-en')) document.getElementById('ev-form-chunk-en').value = cur ? (cur.chunk_en || '') : '';
+  if (lessonDayEl) {
+    const resolvedDay = cur ? (cur.lesson_day || (isRoadmap && typeof getRoadmapDayKey === 'function' ? getRoadmapDayKey(cur) : '')) : '';
+    lessonDayEl.value = resolvedDay;
+  }
+  if (sitEl) {
+    sitEl.value = cur ? (cur.situation_vi || cur.example_vi || cur.meaning_vi || '') : '';
+    sitEl.required = isRoadmap;
+  }
+  if (chunkEl) {
+    chunkEl.value = cur ? (cur.chunk_en || cur.example_en || cur.term || '') : '';
+    chunkEl.required = isRoadmap;
+  }
   if (document.getElementById('ev-form-visual-cue')) document.getElementById('ev-form-visual-cue').value = cur ? (cur.visual_cue || '') : '';
   if (document.getElementById('ev-form-phonetic-alert')) document.getElementById('ev-form-phonetic-alert').value = cur ? (cur.phonetic_alert || '') : '';
   if (document.getElementById('ev-form-keywords')) document.getElementById('ev-form-keywords').value = cur && Array.isArray(cur.keywords) ? cur.keywords.join(', ') : '';
@@ -1802,11 +1853,15 @@ function openEnVocabEditorModal(cardId = null) {
 
   const titleEl = document.getElementById('en-vocab-edit-modal-title');
   if (titleEl) {
+    const small = titleEl.querySelector('small');
     const span = titleEl.querySelector('span');
-    if (span) span.textContent = cur ? `CHỈNH SỬA THẺ ${cur.id}` : 'THÊM TỪ VỰNG / CỤM TỪ MỚI (SM-2)';
+    if (small) small.textContent = isRoadmap ? '04 // ENG · LỘ TRÌNH THEO NGÀY' : '04 // ENGLISH · TECHNICAL VOCABULARY & LEXICAL CHUNKS';
+    if (span) span.textContent = isRoadmap ? `CHỈNH SỬA CÂU ${cur.id}` : (cur ? `CHỈNH SỬA THẺ ${cur.id}` : 'THÊM TỪ VỰNG / CỤM TỪ MỚI (SM-2)');
   }
+  if (submitBtn) submitBtn.textContent = isRoadmap ? 'Lưu thay đổi' : 'Lưu vào Kho từ vựng';
+  onVocabModalCardTypeChange();
   modal.classList.remove('hidden');
-  setTimeout(() => document.getElementById('ev-form-term')?.focus(), 40);
+  setTimeout(() => (isRoadmap ? chunkEl : termEl)?.focus(), 40);
 }
 
 function closeEnVocabEditorModal() {
@@ -1847,6 +1902,9 @@ async function magicFillVocabModal() {
 async function submitEnVocabEditorForm(ev) {
   ev.preventDefault();
   const cardId = (document.getElementById('ev-form-id')?.value || '').trim();
+  const isRoadmapMode = (document.getElementById('ev-form-mode')?.value === 'roadmap');
+  const cur = cardId ? (state.englishCards || []).find((x) => String(x.id) === String(cardId)) : null;
+
   const rawKw = (document.getElementById('ev-form-keywords')?.value || '').trim();
   const parsedKw = rawKw ? rawKw.split(',').map((s) => s.trim()).filter(Boolean) : [];
   let parsedSlots = [];
@@ -1862,26 +1920,69 @@ async function submitEnVocabEditorForm(ev) {
   }
   const chunkEnInput = (document.getElementById('ev-form-chunk-en')?.value || '').trim();
   const sitViInput = (document.getElementById('ev-form-situation-vi')?.value || '').trim();
-  const payload = {
-    term: (document.getElementById('ev-form-term')?.value || '').trim(),
-    ipa: (document.getElementById('ev-form-ipa')?.value || '').trim(),
-    word_class: document.getElementById('ev-form-word-class')?.value || 'Noun',
-    category: document.getElementById('ev-form-category')?.value || 'PLC & Tự động hóa',
-    srs_stage: document.getElementById('ev-form-status')?.value || 'new',
-    collocations: (document.getElementById('ev-form-collocations')?.value || '').trim(),
-    linked_record_id: (document.getElementById('ev-form-source')?.value || '').trim(),
-    meaning_vi: (document.getElementById('ev-form-meaning')?.value || '').trim(),
-    example_en: (document.getElementById('ev-form-ex-en')?.value || '').trim() || chunkEnInput,
-    example_vi: (document.getElementById('ev-form-ex-vi')?.value || '').trim() || sitViInput,
-    card_type: document.getElementById('ev-form-card-type')?.value || 'chunk',
-    tag: (document.getElementById('ev-form-tag')?.value || '').trim(),
-    situation_vi: sitViInput,
-    chunk_en: chunkEnInput,
-    visual_cue: (document.getElementById('ev-form-visual-cue')?.value || '').trim(),
-    phonetic_alert: (document.getElementById('ev-form-phonetic-alert')?.value || '').trim(),
-    keywords: parsedKw,
-    slots: parsedSlots,
-  };
+  const lessonDayInput = (document.getElementById('ev-form-lesson-day')?.value || '').trim();
+  const tagInput = (document.getElementById('ev-form-tag')?.value || '').trim();
+
+  let payload;
+  if (isRoadmapMode) {
+    if (!chunkEnInput || !sitViInput) {
+      showToast('Vui lòng nhập đầy đủ Câu Tiếng Anh và Tình huống Tiếng Việt.', 'error');
+      return;
+    }
+    const resolvedDay = lessonDayInput || (cur?.lesson_day || '') || tagInput;
+    const resolvedTag = tagInput || resolvedDay;
+    const rmStatus = document.getElementById('ev-form-rm-status')?.value || (cur?.srs_stage || 'learning');
+    payload = {
+      term: chunkEnInput,
+      ipa: cur ? (cur.ipa || '') : '',
+      word_class: cur ? (cur.word_class || 'Lexical Chunk') : 'Lexical Chunk',
+      category: cur ? (cur.category || 'Giao tiếp Phỏng vấn') : 'Giao tiếp Phỏng vấn',
+      srs_stage: rmStatus,
+      collocations: cur ? (cur.collocations || '') : '',
+      linked_record_id: cur ? (cur.linked_record_id || '') : '',
+      meaning_vi: sitViInput,
+      example_en: chunkEnInput,
+      example_vi: sitViInput,
+      card_type: document.getElementById('ev-form-card-type')?.value || 'chunk',
+      tag: resolvedTag,
+      lesson_day: resolvedDay,
+      track: 'roadmap',
+      is_roadmap: true,
+      situation_vi: sitViInput,
+      chunk_en: chunkEnInput,
+      visual_cue: (document.getElementById('ev-form-visual-cue')?.value || '').trim(),
+      phonetic_alert: (document.getElementById('ev-form-phonetic-alert')?.value || '').trim(),
+      keywords: parsedKw,
+      slots: parsedSlots,
+    };
+  } else {
+    const termVal = (document.getElementById('ev-form-term')?.value || '').trim();
+    const meaningVal = (document.getElementById('ev-form-meaning')?.value || '').trim();
+    const exEnVal = (document.getElementById('ev-form-ex-en')?.value || '').trim();
+    const exViVal = (document.getElementById('ev-form-ex-vi')?.value || '').trim();
+    const syncChunk = (!chunkEnInput || (cur && chunkEnInput === (cur.term || cur.chunk_en))) ? (exEnVal || termVal) : chunkEnInput;
+    const syncSit = (!sitViInput || (cur && sitViInput === (cur.meaning_vi || cur.situation_vi))) ? (exViVal || meaningVal) : sitViInput;
+    payload = {
+      term: termVal,
+      ipa: (document.getElementById('ev-form-ipa')?.value || '').trim(),
+      word_class: document.getElementById('ev-form-word-class')?.value || 'Noun',
+      category: document.getElementById('ev-form-category')?.value || 'PLC & Tự động hóa',
+      srs_stage: document.getElementById('ev-form-status')?.value || 'new',
+      collocations: (document.getElementById('ev-form-collocations')?.value || '').trim(),
+      linked_record_id: (document.getElementById('ev-form-source')?.value || '').trim(),
+      meaning_vi: meaningVal,
+      example_en: exEnVal || syncChunk,
+      example_vi: exViVal || syncSit,
+      card_type: document.getElementById('ev-form-card-type')?.value || 'chunk',
+      tag: tagInput,
+      situation_vi: syncSit,
+      chunk_en: syncChunk,
+      visual_cue: (document.getElementById('ev-form-visual-cue')?.value || '').trim(),
+      phonetic_alert: (document.getElementById('ev-form-phonetic-alert')?.value || '').trim(),
+      keywords: parsedKw,
+      slots: parsedSlots,
+    };
+  }
   try {
     const url = cardId ? `/api/english/cards/${encodeURIComponent(cardId)}` : '/api/english/cards';
     const res = await fetch(url, {
@@ -1896,7 +1997,7 @@ async function submitEnVocabEditorForm(ev) {
     closeEnVocabEditorModal();
     if (state.activeWorkspace === 'english' && state.activeTab === 'en-vocab-bank') renderEnVocabBankView();
     if (state.activeWorkspace === 'english' && state.activeTab === 'en-quiz') renderEnQuizView();
-    showToast(cardId ? 'Đã cập nhật thẻ từ vựng' : 'Đã thêm thẻ mới vào Kho SRS', 'success');
+    showToast(isRoadmapMode ? 'Đã lưu thay đổi câu học' : (cardId ? 'Đã cập nhật thẻ từ vựng' : 'Đã thêm thẻ mới vào Kho SRS'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }

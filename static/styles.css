@@ -6466,3 +6466,18 @@ html[data-theme="light"] .rm-complete-icon {
   background: #ECFDF5;
   color: #047857;
 }
+
+/* Dual-Mode Card Editor Modal (Roadmap vs Legacy Dictionary) */
+#en-vocab-edit-form.is-roadmap-edit #ev-legacy-fields {
+  display: none;
+}
+#en-vocab-edit-form.is-roadmap-edit #ev-reflex-details {
+  border: none !important;
+  padding: 0 !important;
+}
+#en-vocab-edit-form.is-roadmap-edit #ev-reflex-details > summary {
+  display: none;
+}
+#en-vocab-edit-form.is-roadmap-edit #ev-rm-status-wrap {
+  display: block !important;
+}
