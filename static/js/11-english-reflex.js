@@ -164,6 +164,10 @@
     unlock: (s = 13) => _svg('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>', s),
     headphones: (s = 15) => _svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>', s),
     refresh: (s = 14) => _svg('<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>', s),
+    bolt: (s = 14) => _svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>', s),
+    bell: (s = 15) => _svg('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>', s),
+    alert: (s = 15) => _svg('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>', s),
+    target: (s = 15) => _svg('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>', s),
   };
 
   function _esc(v) {
@@ -404,8 +408,56 @@
     return _getAllCards().filter((c) => (typeof isRoadmapCard === 'function' ? isRoadmapCard(c) : false));
   }
 
+  const CLEARED_DAYS_STORAGE_KEY = 'mrl-eng-cleared-days-v1';
+
+  function _localTodayKey(d = new Date()) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function _parseLocalDateTimeMs(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 0;
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) {
+      const ms = Date.parse(s.slice(0, 19).replace(' ', 'T'));
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+    const ms = Date.parse(s);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  function _getStoredClearedDaysToday() {
+    const today = _localTodayKey();
+    try {
+      const raw = localStorage.getItem(CLEARED_DAYS_STORAGE_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.date !== today || !Array.isArray(parsed.days)) return new Set();
+      return new Set(parsed.days.map((x) => String(x || '').trim()).filter(Boolean));
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function markRoadmapDayClearedToday(dayKey) {
+    const clean = String(dayKey || '').trim();
+    if (!clean) return;
+    const today = _localTodayKey();
+    const set = _getStoredClearedDaysToday();
+    set.add(clean);
+    try {
+      localStorage.setItem(CLEARED_DAYS_STORAGE_KEY, JSON.stringify({ date: today, days: Array.from(set) }));
+    } catch (_) {}
+  }
+
   function getRoadmapDaysSummary() {
     const map = new Map();
+    const todayKey = _localTodayKey();
+    const nowMs = Date.now();
+    const storedCleared = _getStoredClearedDaysToday();
+
     getRoadmapCards().forEach((raw) => {
       const card = normalizeEnglishCard(raw);
       const dayKey = card.lessonDay || 'Lộ trình chung';
@@ -416,7 +468,9 @@
       const sortedCards = [...cards].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
       const mastered = sortedCards.filter((c) => (typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered')).length;
       const studied = sortedCards.filter((c) => (typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new')).length;
-      const due = sortedCards.filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false)).length;
+      const dueCards = sortedCards.filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false));
+      const due = dueCards.length;
+      const freshCards = sortedCards.filter((c) => !(typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new'));
       const waiting = sortedCards.filter((c) => {
         const isMast = typeof isRoadmapCardMastered === 'function' ? isRoadmapCardMastered(c) : c.srs_stage === 'mastered';
         const isStud = typeof isRoadmapCardStudied === 'function' ? isRoadmapCardStudied(c) : c.srs_stage !== 'new';
@@ -432,9 +486,61 @@
         B: sortedCards.filter((c) => (c.stepsDone || []).includes('B')).length,
         C: sortedCards.filter((c) => (c.stepsDone || []).includes('C')).length,
       };
+
+      let maxOverdueDays = 0;
+      dueCards.forEach((c) => {
+        const dueMs = _parseLocalDateTimeMs(c.next_review_at);
+        if (dueMs > 0 && nowMs > dueMs) {
+          const dDiff = Math.floor((nowMs - dueMs) / 86400000);
+          if (dDiff > maxOverdueDays) maxOverdueDays = dDiff;
+        }
+      });
+
+      const reviewedTodayCount = sortedCards.filter((c) => String(c.last_reviewed_at || '').slice(0, 10) === todayKey).length;
+      const clearedToday = Boolean(
+        sortedCards.length > 0 && due === 0 && (
+          (storedCleared.has(dayKey) && fresh === 0)
+          || (fresh === 0 && reviewedTodayCount > 0)
+          || (reviewedTodayCount >= sortedCards.length)
+        )
+      );
+
+      let decayLevel = 'fresh';
+      let decayLabel = 'Trí nhớ còn tươi';
+      let retentionPct = 100;
+      if (clearedToday) {
+        decayLevel = 'cleared';
+        decayLabel = 'Đã xử gọn hôm nay!';
+        retentionPct = 100;
+      } else if (due > 0 && maxOverdueDays >= 3) {
+        decayLevel = 'critical';
+        decayLabel = `Nguy cơ quên sạch (trễ ${maxOverdueDays} ngày!)`;
+        retentionPct = Math.max(12, 74 - maxOverdueDays * 11);
+      } else if (due > 0 && maxOverdueDays >= 1) {
+        decayLevel = 'overdue';
+        decayLabel = `Đang rơi rụng (trễ ${maxOverdueDays} ngày)`;
+        retentionPct = Math.max(38, 82 - maxOverdueDays * 11);
+      } else if (due > 0) {
+        decayLevel = 'due_today';
+        decayLabel = 'Đến hạn ôn hôm nay';
+        retentionPct = 72;
+      } else if (studied === 0) {
+        decayLevel = 'unstarted';
+        decayLabel = 'Bài mới chưa mở';
+        retentionPct = 0;
+      } else if (fresh > 0) {
+        decayLevel = 'in_progress';
+        decayLabel = `Đang học dở (${studied}/${sortedCards.length} câu)`;
+        retentionPct = Math.max(35, studiedPct);
+      }
+
+      const estQuickMin = Math.max(1, Math.ceil(((due > 0 ? due : sortedCards.length) * 12) / 60));
+
       return {
         dayKey,
         cards: sortedCards,
+        dueCardIds: dueCards.map((c) => c.id),
+        freshCardIds: freshCards.map((c) => c.id),
         total: sortedCards.length,
         mastered,
         studied,
@@ -447,6 +553,13 @@
         studiedPct,
         learningPct,
         stepCounts,
+        maxOverdueDays,
+        reviewedTodayCount,
+        clearedToday,
+        decayLevel,
+        decayLabel,
+        retentionPct,
+        estQuickMin,
       };
     });
     list.sort((a, b) => {
@@ -461,16 +574,64 @@
     return list;
   }
 
+  function getRoadmapCoachStatus() {
+    const days = getRoadmapDaysSummary();
+    const dueDays = [...days.filter((d) => d.due > 0)].sort((a, b) => {
+      if (b.maxOverdueDays !== a.maxOverdueDays) return b.maxOverdueDays - a.maxOverdueDays;
+      if (b.due !== a.due) return b.due - a.due;
+      return 0;
+    });
+    const freshDays = days.filter((d) => d.fresh > 0 && d.due === 0);
+    const clearedDaysToday = days.filter((d) => d.clearedToday);
+    const clearedCountToday = clearedDaysToday.length;
+    const dailyDayGoal = 1;
+    const dayGoalReached = clearedCountToday >= dailyDayGoal;
+    const totalDueCards = days.reduce((acc, d) => acc + d.due, 0);
+    const totalFreshCards = days.reduce((acc, d) => acc + d.fresh, 0);
+    const hasWorkPending = totalDueCards > 0 || totalFreshCards > 0;
+    const strictAlertActive = Boolean(days.length > 0 && !dayGoalReached && hasWorkPending);
+    const worstOverdueDays = dueDays.length ? dueDays[0].maxOverdueDays : 0;
+    const topTargetDay = dueDays[0] || freshDays[0] || days[0] || null;
+    return {
+      days,
+      dueDays,
+      freshDays,
+      clearedDaysToday,
+      clearedCountToday,
+      dailyDayGoal,
+      dayGoalReached,
+      totalDueCards,
+      totalFreshCards,
+      hasWorkPending,
+      strictAlertActive,
+      worstOverdueDays,
+      topTargetDay,
+    };
+  }
+
   function _getRoadmapSessionDeck() {
     const rm = state.enRoadmap || {};
     const allRm = getRoadmapCards().map(normalizeEnglishCard);
+    const byId = new Map(allRm.map((c) => [c.id, c]));
     if (rm.sessionScope === 'due') {
+      if (rm.sessionStep === 'Q' && Array.isArray(rm.quickQueueIds) && rm.quickQueueIds.length) {
+        const qDeck = rm.quickQueueIds.map((id) => byId.get(id)).filter(Boolean);
+        if (qDeck.length) return qDeck;
+      }
       const idSet = new Set(rm.dueCardIds || []);
       let deck = allRm.filter((c) => idSet.has(c.id));
       if (!deck.length) {
         deck = allRm.filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false));
       }
       return deck;
+    }
+    if (rm.sessionStep === 'Q' && Array.isArray(rm.quickQueueIds) && rm.quickQueueIds.length) {
+      const qDeck = rm.quickQueueIds.map((id) => byId.get(id)).filter(Boolean);
+      if (qDeck.length) return qDeck;
+    }
+    if (Array.isArray(rm.scopedCardIds) && rm.scopedCardIds.length) {
+      const scoped = rm.scopedCardIds.map((id) => byId.get(id)).filter(Boolean);
+      if (scoped.length) return scoped;
     }
     const dayKey = rm.sessionDayKey || '';
     const days = getRoadmapDaysSummary();
@@ -519,7 +680,21 @@
     cRecording: false,
     cAudioUrl: '',
     cPlayingSelf: false,
+
+    qCardId: '',
+    qFlipped: false,
+    qCountdownStartedAt: 0,
+    qTimedOut: false,
+    qReactionMs: null,
+    qTimerId: null,
   };
+
+  function _clearModeQTimer() {
+    if (reflexState.qTimerId) {
+      clearInterval(reflexState.qTimerId);
+      reflexState.qTimerId = null;
+    }
+  }
 
   function _clearModeATimer() {
     if (reflexState.aTimerId) {
@@ -575,12 +750,16 @@
   }
 
   function cleanupReflexSession(options = {}) {
+    _clearModeQTimer();
     _clearModeATimer();
     _clearModeBTimer();
     _clearModeCTimer();
     _stopSpeechRecognition();
     if (global.ttsService) global.ttsService.stop();
     audioRecorderService.abort();
+    reflexState.qCardId = '';
+    reflexState.qFlipped = false;
+    reflexState.qTimedOut = false;
     reflexState.aCardId = '';
     reflexState.aPhase = 'idle';
     reflexState.bCardId = '';
@@ -623,31 +802,85 @@
     _rerenderRoadmap();
   }
 
-  function startRoadmapDaySession(dayKey, step = 'A', startIdx = 0) {
+  function _ensureInEnglishRoadmapTab() {
+    if (typeof closeStrictCoachModal === 'function') closeStrictCoachModal(true);
+    if (state.activeWorkspace !== 'english' || state.activeTab !== 'en-quiz') {
+      if (typeof enterWorkspace === 'function') {
+        enterWorkspace('english', 'en-quiz', { skipSaveMemory: false });
+      }
+    }
+  }
+
+  function startRoadmapDaySession(dayKey, step = 'A', startIdx = 0, scopeMode = 'day_all') {
+    _ensureInEnglishRoadmapTab();
     cleanupReflexSession();
+    const days = getRoadmapDaysSummary();
+    const dayObj = days.find((d) => d.dayKey === dayKey);
+    let scopedIds = dayObj ? dayObj.cards.map((c) => c.id) : [];
+    let resolvedScopeMode = scopeMode || 'day_all';
+    if (dayObj) {
+      if (resolvedScopeMode === 'day_due' && dayObj.dueCardIds.length) {
+        scopedIds = [...dayObj.dueCardIds];
+      } else if (resolvedScopeMode === 'day_new' && dayObj.freshCardIds.length) {
+        scopedIds = [...dayObj.freshCardIds];
+      } else {
+        resolvedScopeMode = 'day_all';
+      }
+    }
+
     state.enRoadmap.view = 'session';
     state.enRoadmap.sessionScope = 'day';
+    state.enRoadmap.sessionScopeMode = resolvedScopeMode;
     state.enRoadmap.sessionDayKey = dayKey;
-    state.enRoadmap.sessionStep = ['A', 'B', 'C'].includes(step) ? step : 'A';
-    state.enRoadmap.cardIdx = Math.max(0, Number(startIdx) || 0);
+    state.enRoadmap.sessionStep = ['Q', 'A', 'B', 'C'].includes(step) ? step : 'A';
+    state.enRoadmap.scopedCardIds = scopedIds;
+    state.enRoadmap.quickQueueIds = [...scopedIds];
+    state.enRoadmap.quickRetryMap = {};
+    state.enRoadmap.cardIdx = Math.max(0, Math.min(Number(startIdx) || 0, Math.max(0, scopedIds.length - 1)));
     state.enRoadmap.stepDone = false;
     state.enRoadmap.weakCardIds = [];
     reflexState.cSlotIdx = 0;
     reflexState.cElapsedMs = 0;
+
     const deck = _getRoadmapSessionDeck();
-    if (state.enRoadmap.sessionStep === 'A' && deck[state.enRoadmap.cardIdx]) {
-      const card = deck[state.enRoadmap.cardIdx];
-      reflexState.aStarted = true;
-      _prepareModeAState(card, 'speaking');
+    const firstCard = deck[state.enRoadmap.cardIdx];
+    if (state.enRoadmap.sessionStep === 'Q' && firstCard) {
+      _prepareModeQState(firstCard);
       _rerenderRoadmap();
-      _triggerModeASpeech(card);
+    } else if (state.enRoadmap.sessionStep === 'A' && firstCard) {
+      reflexState.aStarted = true;
+      _prepareModeAState(firstCard, 'speaking');
+      _rerenderRoadmap();
+      _triggerModeASpeech(firstCard);
+    } else if (state.enRoadmap.sessionStep === 'B' && firstCard) {
+      _prepareModeBState(firstCard);
+      _rerenderRoadmap();
     } else {
       _rerenderRoadmap();
     }
     if (typeof saveWorkspaceMemory === 'function') saveWorkspaceMemory('english');
   }
 
-  function startRoadmapDueSession() {
+  function startRoadmapQuickDayDue(dayKey) {
+    const days = getRoadmapDaysSummary();
+    const hit = days.find((d) => d.dayKey === dayKey);
+    if (hit && hit.due > 0) {
+      startRoadmapDaySession(dayKey, 'Q', 0, 'day_due');
+    } else {
+      startRoadmapDaySession(dayKey, 'Q', 0, 'day_all');
+    }
+  }
+
+  function startRoadmapQuickDayAll(dayKey) {
+    startRoadmapDaySession(dayKey, 'Q', 0, 'day_all');
+  }
+
+  function startRoadmapNewCardsDay(dayKey) {
+    startRoadmapDaySession(dayKey, 'A', 0, 'day_new');
+  }
+
+  function startRoadmapDueSession(stepOverride = 'Q') {
+    _ensureInEnglishRoadmapTab();
     const dueCards = getRoadmapCards()
       .map(normalizeEnglishCard)
       .filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false));
@@ -656,35 +889,58 @@
       return;
     }
     cleanupReflexSession();
+    const chosenStep = ['Q', 'A', 'B', 'C'].includes(stepOverride) ? stepOverride : 'Q';
     state.enRoadmap.view = 'session';
     state.enRoadmap.sessionScope = 'due';
-    state.enRoadmap.sessionDayKey = 'Ôn bài cũ đến hạn';
+    state.enRoadmap.sessionScopeMode = 'all_due';
+    state.enRoadmap.sessionDayKey = 'Ôn gộp bài cũ đến hạn';
     state.enRoadmap.dueCardIds = dueCards.map((c) => c.id);
-    state.enRoadmap.sessionStep = 'A';
+    state.enRoadmap.scopedCardIds = [...state.enRoadmap.dueCardIds];
+    state.enRoadmap.quickQueueIds = [...state.enRoadmap.dueCardIds];
+    state.enRoadmap.quickRetryMap = {};
+    state.enRoadmap.sessionStep = chosenStep;
     state.enRoadmap.cardIdx = 0;
     state.enRoadmap.stepDone = false;
     state.enRoadmap.weakCardIds = [];
-    reflexState.aStarted = true;
-    _prepareModeAState(dueCards[0], 'speaking');
-    _rerenderRoadmap();
-    _triggerModeASpeech(dueCards[0]);
+    if (chosenStep === 'Q') {
+      _prepareModeQState(dueCards[0]);
+      _rerenderRoadmap();
+    } else {
+      reflexState.aStarted = true;
+      _prepareModeAState(dueCards[0], 'speaking');
+      _rerenderRoadmap();
+      _triggerModeASpeech(dueCards[0]);
+    }
     if (typeof saveWorkspaceMemory === 'function') saveWorkspaceMemory('english');
   }
 
   function setRoadmapSessionStep(step) {
-    if (!['A', 'B', 'C'].includes(step)) return;
+    if (!['Q', 'A', 'B', 'C'].includes(step)) return;
     cleanupReflexSession();
     state.enRoadmap.sessionStep = step;
     state.enRoadmap.cardIdx = 0;
     state.enRoadmap.stepDone = false;
+    const baseIds = state.enRoadmap.sessionScope === 'due'
+      ? (state.enRoadmap.dueCardIds || [])
+      : (state.enRoadmap.scopedCardIds || []);
+    if (step === 'Q') {
+      state.enRoadmap.quickQueueIds = [...baseIds];
+      state.enRoadmap.quickRetryMap = {};
+    }
     reflexState.cSlotIdx = 0;
     reflexState.cElapsedMs = 0;
     const deck = _getRoadmapSessionDeck();
-    if (step === 'A' && deck.length) {
+    if (step === 'Q' && deck.length) {
+      _prepareModeQState(deck[0]);
+      _rerenderRoadmap();
+    } else if (step === 'A' && deck.length) {
       reflexState.aStarted = true;
       _prepareModeAState(deck[0], 'speaking');
       _rerenderRoadmap();
       _triggerModeASpeech(deck[0]);
+    } else if (step === 'B' && deck.length) {
+      _prepareModeBState(deck[0]);
+      _rerenderRoadmap();
     } else {
       _rerenderRoadmap();
     }
@@ -732,7 +988,10 @@
     reflexState.cElapsedMs = 0;
     const nextCard = deck[nextIdx];
     const step = state.enRoadmap.sessionStep || 'A';
-    if (step === 'A' && nextCard) {
+    if (step === 'Q' && nextCard) {
+      _prepareModeQState(nextCard);
+      _rerenderRoadmap();
+    } else if (step === 'A' && nextCard) {
       reflexState.aStarted = true;
       _prepareModeAState(nextCard, 'speaking');
       _rerenderRoadmap();
@@ -818,6 +1077,22 @@
       if (!state.enRoadmap.weakCardIds.includes(cardId)) state.enRoadmap.weakCardIds.push(cardId);
     }
 
+    // In Quick Review (Step Q), re-queue forgotten cards (choice === 1) at the end of the round!
+    if (step === 'Q' && choice === 1) {
+      if (!Array.isArray(state.enRoadmap.quickQueueIds) || !state.enRoadmap.quickQueueIds.length) {
+        state.enRoadmap.quickQueueIds = _getRoadmapSessionDeck().map((c) => c.id);
+      }
+      state.enRoadmap.quickRetryMap = state.enRoadmap.quickRetryMap || {};
+      const curRetries = Number(state.enRoadmap.quickRetryMap[cardId] || 0);
+      if (curRetries < 3) {
+        state.enRoadmap.quickQueueIds.push(cardId);
+        state.enRoadmap.quickRetryMap[cardId] = curRetries + 1;
+        if (typeof showToast === 'function') {
+          showToast('Đã xếp câu này xuống cuối vòng để hỏi lại cho tới khi bạn nhớ!', 'info');
+        }
+      }
+    }
+
     const deck = _getRoadmapSessionDeck();
     const curIdx = Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1));
     const isLastInStep = curIdx >= deck.length - 1;
@@ -832,7 +1107,8 @@
       cleanupReflexSession();
     }
 
-    const modeMap = { A: 'audio_reflex', B: 'combat_reflex', C: 'slot_swap' };
+    const prevCoach = getRoadmapCoachStatus();
+    const modeMap = { Q: 'combat_reflex', A: 'audio_reflex', B: 'combat_reflex', C: 'slot_swap' };
     try {
       const res = await fetch(`/api/english/cards/${encodeURIComponent(cardId)}/review`, {
         method: 'POST',
@@ -849,16 +1125,35 @@
     if (isLastInStep) {
       cleanupReflexSession();
       state.enRoadmap.stepDone = true;
+      if (state.enRoadmap.sessionScope === 'day' && state.enRoadmap.sessionDayKey) {
+        const afterDays = getRoadmapDaysSummary();
+        const afterDayObj = afterDays.find((d) => d.dayKey === state.enRoadmap.sessionDayKey);
+        if (
+          afterDayObj
+          && afterDayObj.due === 0
+          && (afterDayObj.fresh === 0 || (state.enRoadmap.sessionScopeMode === 'day_all' && (step === 'Q' || step === 'C')))
+        ) {
+          markRoadmapDayClearedToday(afterDayObj.dayKey);
+        }
+      }
+      const nextCoach = getRoadmapCoachStatus();
+      if (!prevCoach.dayGoalReached && nextCoach.dayGoalReached && typeof showToast === 'function') {
+        showToast('🎉 Tuyệt vời! Bạn đã hoàn thành mục tiêu 1 Ngày Tiếng Anh hôm nay!', 'success');
+      }
     } else {
       state.enRoadmap.cardIdx = curIdx + 1;
       state.enRoadmap.stepDone = false;
       reflexState.cSlotIdx = 0;
       reflexState.cElapsedMs = 0;
-      if (step === 'B') {
-        const updatedDeck = _getRoadmapSessionDeck();
-        if (updatedDeck[state.enRoadmap.cardIdx]) _prepareModeBState(updatedDeck[state.enRoadmap.cardIdx]);
+      const updatedDeck = _getRoadmapSessionDeck();
+      const upcoming = updatedDeck[state.enRoadmap.cardIdx];
+      if (step === 'Q' && upcoming) {
+        _prepareModeQState(upcoming);
+      } else if (step === 'B' && upcoming) {
+        _prepareModeBState(upcoming);
       }
     }
+    if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
     if (typeof saveWorkspaceMemory === 'function') saveWorkspaceMemory('english');
     _rerenderRoadmap();
   }
@@ -877,11 +1172,12 @@
       : (_getAllCards().find((c) => c.id === String(cardOrId || '')) || { id: String(cardOrId || ''), interval_days: 0 });
     const cardId = String(cardObj.id || '');
     const nextFuzzyDays = _computeNextFuzzyDays(cardObj);
+    const isQuick = state.enRoadmap?.sessionStep === 'Q';
     return `
       <div class="rm-grade-bar">
         <button type="button" class="rm-grade-btn g-forgot" onclick="gradeRoadmapMemory('${_esc(cardId)}', 1)">
           <span class="rm-grade-title">Quên <kbd>1</kbd></span>
-          <small>Ôn lại sau 10 phút</small>
+          <small>${isQuick ? 'Hỏi lại cuối vòng' : 'Ôn lại sau 10 phút'}</small>
         </button>
         <button type="button" class="rm-grade-btn g-fuzzy" onclick="gradeRoadmapMemory('${_esc(cardId)}', 2)">
           <span class="rm-grade-title">Nhớ mờ <kbd>2</kbd></span>
@@ -891,6 +1187,158 @@
           <span class="rm-grade-title">${softLocked ? ICONS.lock(13) : ''} Thuộc chắc <kbd>3</kbd></span>
           <small>Cộng tiến độ Ngày</small>
         </button>
+      </div>`;
+  }
+
+  // -------------------------------------------------------------------------
+  // STEP Q: ÔN NHANH 1 VÒNG (~2 PHÚT / NGÀY)
+  // -------------------------------------------------------------------------
+  function _prepareModeQState(card) {
+    _clearModeQTimer();
+    if (!card) return;
+    reflexState.qCardId = card.id;
+    reflexState.qFlipped = false;
+    reflexState.qTimedOut = false;
+    reflexState.qReactionMs = null;
+    reflexState.qCountdownStartedAt = performance.now();
+    _startModeQCountdown(card.id);
+  }
+
+  function _startModeQCountdown(cardId) {
+    _clearModeQTimer();
+    reflexState.qCountdownStartedAt = performance.now();
+    reflexState.qTimerId = setInterval(() => {
+      if (reflexState.qCardId !== cardId || reflexState.qFlipped) {
+        _clearModeQTimer();
+        return;
+      }
+      const elapsed = performance.now() - reflexState.qCountdownStartedAt;
+      const rem = Math.max(0, 3000 - elapsed);
+      const fill = document.getElementById('reflex-q-timer-fill');
+      const txt = document.getElementById('reflex-q-timer-text');
+      const pct = Math.max(0, Math.min(100, (rem / 3000) * 100));
+      if (fill) {
+        fill.style.width = `${pct.toFixed(1)}%`;
+        fill.classList.toggle('warn', rem > 0 && rem <= 1000);
+        fill.classList.toggle('expired', rem <= 0);
+      }
+      if (txt) {
+        if (rem <= 0) {
+          txt.textContent = 'Quá 3s — Bật câu Tiếng Anh ngay rồi bấm Space!';
+          txt.classList.add('is-expired');
+        } else {
+          txt.textContent = `Bật câu Tiếng Anh ra miệng trong ${(rem / 1000).toFixed(1)}s`;
+          txt.classList.remove('is-expired');
+        }
+      }
+      if (rem <= 0) {
+        _clearModeQTimer();
+        reflexState.qTimedOut = true;
+      }
+    }, 50);
+  }
+
+  function previewModeQAudio() {
+    const deck = _getRoadmapSessionDeck();
+    const card = deck[Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1))];
+    if (card && global.ttsService) {
+      global.ttsService.speak(_resolveSpeakableText(card));
+    }
+  }
+
+  function flipModeQCard() {
+    if (reflexState.qFlipped) return;
+    _clearModeQTimer();
+    if (!reflexState.qTimedOut && reflexState.qCountdownStartedAt > 0) {
+      reflexState.qReactionMs = Math.max(100, Math.round(performance.now() - reflexState.qCountdownStartedAt));
+    }
+    reflexState.qFlipped = true;
+    const deck = _getRoadmapSessionDeck();
+    const card = deck[Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1))];
+    _rerenderRoadmap();
+    if (card && global.ttsService) {
+      global.ttsService.speak(_resolveSpeakableText(card));
+    }
+  }
+
+  function replayModeQAudio(rateOverride) {
+    const deck = _getRoadmapSessionDeck();
+    const card = deck[Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1))];
+    if (!card || !global.ttsService) return;
+    if (rateOverride !== undefined) global.ttsService.setRate(rateOverride);
+    global.ttsService.speak(_resolveSpeakableText(card), { rate: rateOverride });
+  }
+
+  function _renderStepQHtml(card) {
+    if (reflexState.qCardId !== card.id) {
+      _prepareModeQState(card);
+    }
+    const retryCnt = Number(state.enRoadmap?.quickRetryMap?.[card.id] || 0);
+    const firstSlotHint = (card.cardType === 'slot_swap' && card.slots && card.slots.length)
+      ? Object.entries(card.slots[0]).map(([k, v]) => `[${k}] = ${v}`).join(' · ')
+      : '';
+
+    return `
+      <div class="srs-fc-card reflex-card reflex-mode-q">
+        ${!reflexState.qFlipped ? `
+          <div class="reflex-front-wrap">
+            <div class="reflex-back-top">
+              <span class="reflex-mode-badge is-quick">${ICONS.bolt(13)} ÔN NHANH 1 VÒNG (~2 PHÚT / NGÀY)</span>
+              ${retryCnt > 0 ? `<span class="rm-retry-pill">${ICONS.repeat(12)} Nhắc lại câu vừa quên (#${retryCnt})</span>` : ''}
+            </div>
+            <div class="reflex-situation-prompt">${_esc(card.situationVi)}</div>
+            ${firstSlotHint ? `<div class="rm-q-slot-hint">Biến mẫu: <b>${_esc(firstSlotHint)}</b></div>` : ''}
+
+            <div class="reflex-countdown-wrap">
+              <div class="reflex-countdown-head">
+                <span id="reflex-q-timer-text" class="reflex-timer-text ${reflexState.qTimedOut ? 'is-expired' : ''}">
+                  ${reflexState.qTimedOut ? 'Quá 3s — Bật câu Tiếng Anh ngay rồi bấm Space!' : 'Bật câu Tiếng Anh ra miệng trong 3.0s'}
+                </span>
+              </div>
+              <div class="reflex-countdown-bar">
+                <div id="reflex-q-timer-fill" class="reflex-countdown-fill ${reflexState.qTimedOut ? 'expired' : ''}" style="width:${reflexState.qTimedOut ? '0%' : '100%'};"></div>
+              </div>
+            </div>
+
+            <div class="reflex-mic-actions">
+              <button type="button" class="btn btn-indigo reflex-big-btn" onclick="flipModeQCard()">
+                ${ICONS.eye(15)} Lật đối chiếu &amp; Nghe mẫu <kbd>Space</kbd>
+              </button>
+              <button type="button" class="btn reflex-flip-secondary" onclick="previewModeQAudio()">
+                ${ICONS.headphones(15)} Nghe gợi ý trước <kbd>R</kbd>
+              </button>
+            </div>
+          </div>
+        ` : `
+          <div class="reflex-back-wrap">
+            <div class="reflex-back-top">
+              <span class="reflex-mode-badge is-quick">${ICONS.bolt(13)} ĐÁP ÁN ÔN NHANH</span>
+              ${reflexState.qTimedOut
+                ? `<span class="reflex-perf-pill slow">Phản xạ &gt; 3s</span>`
+                : `<span class="reflex-perf-pill fast">Phản xạ nhanh${reflexState.qReactionMs ? ` (${(reflexState.qReactionMs / 1000).toFixed(1)}s)` : ''}</span>`}
+            </div>
+
+            <div class="reflex-chunk-en">${_highlightKeywordsInSentenceHtml(_resolveSpeakableText(card), card.effectiveKeywords)}</div>
+            <div class="reflex-situation-vi">${_esc(card.situationVi)}</div>
+
+            ${card.cardType === 'slot_swap' && card.slots && card.slots.length > 1 ? `
+              <div class="rm-q-slots-preview">
+                ${card.slots.slice(0, 4).map((sl, si) => `<span class="rm-q-slot-chip">${si + 1}. ${_esc(Object.values(sl).join(' → '))}</span>`).join('')}
+              </div>` : ''}
+
+            <div class="reflex-audio-actions" style="justify-content:flex-start;margin:10px 0;">
+              <button type="button" class="btn btn-sm btn-indigo" onclick="replayModeQAudio(1.0)">${ICONS.volume(14)} Nghe lại 1.0x <kbd>R</kbd></button>
+              <button type="button" class="btn btn-sm" onclick="replayModeQAudio(1.15)">Nghe lại 1.15x</button>
+            </div>
+
+            ${card.phoneticAlert ? `
+              <div class="reflex-phonetic-box">
+                <b>Lưu ý phát âm:</b> ${_esc(card.phoneticAlert)}
+              </div>` : ''}
+
+            ${_renderThreeGradeButtonsHtml(card, false)}
+          </div>
+        `}
       </div>`;
   }
 
@@ -1745,21 +2193,52 @@
   // -------------------------------------------------------------------------
   function _renderStepCompletionHtml(step, dayTitle, totalCards) {
     const weakCnt = (state.enRoadmap.weakCardIds || []).length;
+    const coach = getRoadmapCoachStatus();
+    const curDayKey = state.enRoadmap.sessionScope === 'day' ? state.enRoadmap.sessionDayKey : '';
+    const curDayObj = curDayKey ? coach.days.find((d) => d.dayKey === curDayKey) : null;
+    const nextUrgentDay = coach.dueDays.find((d) => d.dayKey !== curDayKey) || coach.dueDays[0] || null;
+
     let title = '';
     let desc = '';
     let primaryBtn = '';
-    if (step === 'A') {
+    let extraActionBtn = '';
+
+    if (step === 'Q') {
+      if (curDayObj && curDayObj.clearedToday) {
+        title = `🎉 Đã xử gọn "${dayTitle}"! (Hôm nay: ${coach.clearedCountToday}/1 Ngày)`;
+        desc = nextUrgentDay
+          ? `Tuyệt vời! Bạn đã dứt điểm xong "${dayTitle}" và đạt mục tiêu kỷ luật hôm nay. Muốn thừa thắng xông lên cứu tiếp "${nextUrgentDay.dayKey}" (${nextUrgentDay.due} câu) luôn không?`
+          : `Xuất sắc! "${dayTitle}" đã xanh sạch và bạn đã hoàn thành mục tiêu kỷ luật hôm nay.`;
+      } else if (curDayObj && curDayObj.due === 0 && curDayObj.fresh > 0) {
+        title = `Đã trả sạch ${totalCards} câu đến hạn của "${dayTitle}"!`;
+        desc = `"${dayTitle}" vẫn còn ${curDayObj.fresh} câu mới chưa mở học. Học nốt ${curDayObj.fresh} câu mới để đóng dấu Xử gọn trọn vẹn Ngày này nhé!`;
+        extraActionBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="startRoadmapNewCardsDay('${_esc(curDayObj.dayKey)}')">${ICONS.play(15)} Học nốt ${curDayObj.fresh} câu mới của "${_esc(curDayObj.dayKey)}"</button>`;
+      } else {
+        title = `Hoàn thành vòng Ôn nhanh "${dayTitle}" (${totalCards} lượt)`;
+        desc = ` Mục tiêu hôm nay: ${coach.clearedCountToday}/1 Ngày đã xử gọn.`;
+      }
+
+      if (extraActionBtn) {
+        primaryBtn = extraActionBtn;
+      } else if (nextUrgentDay) {
+        primaryBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="startRoadmapQuickDayDue('${_esc(nextUrgentDay.dayKey)}')">${ICONS.bolt(15)} Xử tiếp "${_esc(nextUrgentDay.dayKey)}" (${nextUrgentDay.due} câu ~${nextUrgentDay.estQuickMin}p)</button>`;
+      } else {
+        primaryBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="backToRoadmapDashboard()">${ICONS.check(15)} Quay lại Bảng Ngày</button>`;
+      }
+    } else if (step === 'A') {
       title = `Hoàn thành Bước A · Nghe phản xạ (${totalCards}/${totalCards})`;
-      desc = 'Bạn đã bật nghĩa nhanh toàn bộ câu trong ngày. Chuyển ngay sang Bước B để tự bật tiếng Anh trước áp lực 3 giây.';
+      desc = 'Bạn đã bật nghĩa nhanh toàn bộ câu trong phiên. Chuyển ngay sang Bước B để tự bật tiếng Anh trước áp lực 3 giây.';
       primaryBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="setRoadmapSessionStep('B')">Tiếp tục Bước B: Nói phản xạ ${ICONS.arrowRight(15)}</button>`;
     } else if (step === 'B') {
       title = `Hoàn thành Bước B · Nói phản xạ (${totalCards}/${totalCards})`;
       desc = 'Tiếp tục sang Bước C để thay biến số linh kiện/thông số vào khung câu cho phản xạ linh hoạt.';
       primaryBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="setRoadmapSessionStep('C')">Tiếp tục Bước C: Thay biến số ${ICONS.arrowRight(15)}</button>`;
     } else {
-      title = `Hoàn thành ${dayTitle}`;
+      title = `🎉 Đã hoàn thành trọn 3 bước "${dayTitle}"! (Hôm nay: ${coach.clearedCountToday}/1 Ngày)`;
       desc = `Bạn đã đi trọn 3 bước Nghe (A) -> Nói (B) -> Thay biến số (C) cho ${totalCards} câu.`;
-      primaryBtn = `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="backToRoadmapDashboard()">${ICONS.check(15)} Quay lại Danh sách Ngày</button>`;
+      primaryBtn = nextUrgentDay
+        ? `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="startRoadmapQuickDayDue('${_esc(nextUrgentDay.dayKey)}')">${ICONS.bolt(15)} Xử tiếp "${_esc(nextUrgentDay.dayKey)}" (${nextUrgentDay.due} câu)</button>`
+        : `<button type="button" class="btn btn-indigo reflex-big-btn" onclick="backToRoadmapDashboard()">${ICONS.check(15)} Quay lại Danh sách Ngày</button>`;
     }
     return `
       <div class="srs-fc-card rm-complete-box">
@@ -1768,9 +2247,9 @@
         <p class="rm-complete-desc">${_esc(desc)}</p>
         <div class="rm-complete-actions">
           ${primaryBtn}
-          <button type="button" class="btn" onclick="restartRoadmapStep('${step}')">${ICONS.refresh(14)} Luyện lại Bước ${step}</button>
-          ${step === 'C' && weakCnt > 0 ? `<button type="button" class="btn" onclick="startWeakCardsReview()">${ICONS.repeat(14)} Ôn lại ${weakCnt} câu còn yếu</button>` : ''}
-          ${step !== 'C' ? `<button type="button" class="btn" onclick="backToRoadmapDashboard()">${ICONS.arrowLeft(14)} Danh sách Ngày</button>` : ''}
+          <button type="button" class="btn" onclick="restartRoadmapStep('${step}')">${ICONS.refresh(14)} Luyện lại ${step === 'Q' ? 'vòng Ôn nhanh' : `Bước ${step}`}</button>
+          ${(step === 'C' || step === 'Q') && weakCnt > 0 ? `<button type="button" class="btn" onclick="startWeakCardsReview()">${ICONS.repeat(14)} Ôn kỹ lại ${weakCnt} câu còn ngập ngừng</button>` : ''}
+          <button type="button" class="btn" onclick="backToRoadmapDashboard()">${ICONS.arrowLeft(14)} Về Bảng Ngày</button>
         </div>
       </div>`;
   }
@@ -1778,6 +2257,9 @@
   function _renderSessionViewHtml() {
     const rm = state.enRoadmap;
     const deck = _getRoadmapSessionDeck();
+    const scopeTag = rm.sessionScope === 'day'
+      ? (rm.sessionScopeMode === 'day_due' ? 'Chỉ câu đến hạn' : (rm.sessionScopeMode === 'day_new' ? 'Câu mới chưa học' : 'Trọn bộ Ngày'))
+      : 'Gộp nhiều Ngày';
     const dayTitle = rm.sessionScope === 'due' ? (rm.sessionDayKey || 'Ôn bài cũ đến hạn') : (rm.sessionDayKey || 'Lộ trình Ngày');
     if (!deck.length) {
       return `
@@ -1790,7 +2272,7 @@
     const idx = Math.min(rm.cardIdx || 0, deck.length - 1);
     rm.cardIdx = idx;
     const card = deck[idx];
-    const step = ['A', 'B', 'C'].includes(rm.sessionStep) ? rm.sessionStep : 'A';
+    const step = ['Q', 'A', 'B', 'C'].includes(rm.sessionStep) ? rm.sessionStep : 'A';
     const pct = Math.round(((idx + 1) * 100) / deck.length);
     const info = global.ttsService ? global.ttsService.getVoiceInfo() : { shortCode: 'en-IN', name: 'en-IN', isIndian: true };
     const rate = global.ttsService ? global.ttsService.getRate() : 1.0;
@@ -1798,9 +2280,10 @@
     const topBarHtml = `
       <div class="rm-session-top">
         <div class="rm-session-left">
-          <button type="button" class="btn btn-sm" onclick="backToRoadmapDashboard()">${ICONS.arrowLeft(14)} Danh sách Ngày</button>
+          <button type="button" class="btn btn-sm" onclick="backToRoadmapDashboard()">${ICONS.arrowLeft(14)} Bảng Ngày</button>
           <span class="rm-session-ctx">
             <b>${_esc(dayTitle)}</b>
+            <span class="rm-scope-pill">${_esc(scopeTag)}</span>
             <span class="rm-ctx-sep">·</span>
             <span class="mono">Thẻ ${String(idx + 1).padStart(2, '0')} / ${String(deck.length).padStart(2, '0')}</span>
           </span>
@@ -1821,21 +2304,26 @@
       <div class="rm-session-progress"><i style="width:${pct}%"></i></div>`;
 
     const stepTabsHtml = `
-      <div class="rm-step-tabs" role="tablist" aria-label="3 bước luyện phản xạ">
+      <div class="rm-step-tabs has-4-tabs" role="tablist" aria-label="Chế độ ôn nhanh &amp; 3 bước phản xạ">
+        <button type="button" class="rm-step-tab is-quick-tab ${step === 'Q' ? 'active' : ''}" onclick="setRoadmapSessionStep('Q')">
+          ${ICONS.bolt(14)}<span>⚡ Ôn nhanh 1 vòng (~2p)</span>
+        </button>
         <button type="button" class="rm-step-tab ${step === 'A' ? 'active' : ''}" onclick="setRoadmapSessionStep('A')">
-          ${ICONS.headphones(14)}<span>A. Nghe phản xạ (2s)</span>
+          ${ICONS.headphones(14)}<span>A. Nghe (2s)</span>
         </button>
         <button type="button" class="rm-step-tab ${step === 'B' ? 'active' : ''}" onclick="setRoadmapSessionStep('B')">
-          ${ICONS.mic(14)}<span>B. Nói phản xạ (3s)</span>
+          ${ICONS.mic(14)}<span>B. Nói (3s)</span>
         </button>
         <button type="button" class="rm-step-tab ${step === 'C' ? 'active' : ''}" onclick="setRoadmapSessionStep('C')">
-          ${ICONS.repeat(14)}<span>C. Thay biến số (Slot Swap)</span>
+          ${ICONS.repeat(14)}<span>C. Thay biến số</span>
         </button>
       </div>`;
 
     let cardBody = '';
     if (rm.stepDone) {
       cardBody = _renderStepCompletionHtml(step, dayTitle, deck.length);
+    } else if (step === 'Q') {
+      cardBody = _renderStepQHtml(card);
     } else if (step === 'A') {
       cardBody = _renderStepAHtml(card);
     } else if (step === 'B') {
@@ -1869,7 +2357,9 @@
             <span class="badge">Thuộc chắc ${dayObj.mastered}/${dayObj.total}</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-indigo" onclick="startRoadmapDaySession('${_esc(dayObj.dayKey)}')">${ICONS.play(14)} ${dayObj.studied > 0 && !dayObj.completed ? 'Tiếp tục học' : 'Học Ngày này'}</button>
+            ${dayObj.due > 0 ? `<button type="button" class="btn rm-btn-urgent" onclick="startRoadmapQuickDayDue('${_esc(dayObj.dayKey)}')">${ICONS.bolt(14)} Ôn nhanh ${dayObj.due} câu đến hạn (~${dayObj.estQuickMin}p)</button>` : ''}
+            <button type="button" class="btn ${dayObj.due > 0 ? '' : 'btn-indigo'}" onclick="startRoadmapQuickDayAll('${_esc(dayObj.dayKey)}')">${ICONS.bolt(14)} Ôn nhanh cả Ngày (~2p)</button>
+            <button type="button" class="btn ${dayObj.fresh > 0 && dayObj.due === 0 ? 'btn-indigo' : ''}" onclick="startRoadmapDaySession('${_esc(dayObj.dayKey)}', 'A', 0, '${dayObj.fresh > 0 && dayObj.studied > 0 ? 'day_new' : 'day_all'}')">${ICONS.play(14)} ${dayObj.fresh > 0 && dayObj.studied > 0 ? `Học tiếp ${dayObj.fresh} câu mới (A-B-C)` : 'Luyện đủ 3 bước A-B-C'}</button>
           </div>
         </div>
         <div class="rm-card-list">
@@ -1913,43 +2403,84 @@
 
   function _renderDashboardHtml() {
     const st = state.englishStreak || { current_streak: 0, daily_goal: 15, today_done: 0 };
-    const days = getRoadmapDaysSummary();
+    const coach = getRoadmapCoachStatus();
+    const days = coach.days;
     const totalCards = days.reduce((acc, d) => acc + d.total, 0);
     const totalMastered = days.reduce((acc, d) => acc + d.mastered, 0);
     const totalStudied = days.reduce((acc, d) => acc + d.studied, 0);
-    const dueCards = getRoadmapCards().filter((c) => (typeof isRoadmapCardDue === 'function' ? isRoadmapCardDue(c) : false));
-    const dueCount = dueCards.length;
+    const dueDays = coach.dueDays;
+    const dueCount = coach.totalDueCards;
+    const reminderPrefs = _loadStrictCoachPrefs();
+    const reminderBtnLabel = reminderPrefs.reminderEnabled
+      ? `Nhắc ${reminderPrefs.reminderTime || '20:30'}`
+      : 'Nhắc tối: Tắt';
 
     const topBar = `
-      <div class="rm-top-bar">
-        <div class="rm-top-metrics">
-          <div class="rm-streak-chip">
-            ${ICONS.flame(15)}
-            <span><b>${Number(st.current_streak || 0)}</b> ngày</span>
-            <span class="rm-sep">·</span>
-            <span>Hôm nay: <b>${Number(st.today_done || 0)}/${Number(st.daily_goal || 15)}</b></span>
+      <div class="rm-goal-hero ${coach.dayGoalReached ? 'is-goal-ok' : ''}">
+        <div class="rm-goal-hero-left">
+          <div class="rm-goal-badge ${coach.dayGoalReached ? 'ok' : 'pending'}">
+            ${coach.dayGoalReached ? ICONS.check(15) : ICONS.target(15)}
+            <span>Mục tiêu hôm nay: <b>${coach.clearedCountToday} / ${coach.dailyDayGoal} Ngày</b></span>
           </div>
-          <div class="rm-total-chip">
-            Đã học <b>${totalStudied} / ${totalCards}</b> <span class="rm-sep">·</span> Thuộc chắc <b>${totalMastered}</b>
+          <div class="rm-goal-sub">
+            ${coach.dayGoalReached
+              ? `Đã hoàn thành (${coach.clearedDaysToday.map((d) => d.dayKey).join(', ')}) · Chuỗi <b>${Number(st.current_streak || 0)} ngày</b> · Đã học <b>${totalStudied}/${totalCards}</b> câu (Thuộc <b>${totalMastered}</b>)`
+              : `Ôn gọn <b>ít nhất 1 Ngày (~2 phút)</b> mỗi tối để duy trì phản xạ · Chuỗi <b>${Number(st.current_streak || 0)} ngày</b> · Đã học <b>${totalStudied}/${totalCards}</b> câu (Thuộc <b>${totalMastered}</b>)`}
           </div>
         </div>
-        <button type="button" class="btn btn-indigo rm-import-btn" onclick="openRoadmapImportModal()">
-          ${ICONS.plus(15)}<span>Nạp Ngày mới (JSON)</span>
-        </button>
+        <div class="rm-goal-hero-acts">
+          <button type="button" class="btn rm-coach-cfg-btn" onclick="openStrictCoachModal(false)" title="Cài đặt giờ nhắc học buổi tối">
+            ${ICONS.bell(14)}<span>${_esc(reminderBtnLabel)}</span>
+          </button>
+          <button type="button" class="btn btn-indigo rm-import-btn" onclick="openRoadmapImportModal()">
+            ${ICONS.plus(15)}<span>Nạp Ngày mới (JSON)</span>
+          </button>
+        </div>
       </div>`;
 
-    const dueStrip = `
-      <div class="rm-due-strip ${dueCount > 0 ? 'has-due' : ''}">
+    const dueStrip = dueDays.length > 0 ? `
+      <div class="rm-due-board">
+        <div class="rm-due-board-head">
+          <div class="rm-due-left">
+            <span class="rm-due-ico is-urgent">${ICONS.alert(16)}</span>
+            <div>
+              <div class="rm-due-title">BÀI CẦN ÔN THEO RIÊNG TỪNG NGÀY (${dueDays.length} Ngày · ${dueCount} câu)</div>
+              <div class="rm-due-sub">Bấm Ngày nào là chỉ ôn gọn đúng Ngày đó (~2 phút/Ngày) — ưu tiên cứu Ngày trễ lâu nhất trước!</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="startRoadmapDueSession('Q')" title="Gộp toàn bộ ${dueCount} câu của ${dueDays.length} Ngày vào chung 1 phiên">
+            Ôn gộp cả ${dueCount} câu
+          </button>
+        </div>
+        <div class="rm-due-day-pills">
+          ${dueDays.map((d) => {
+            const isCrit = d.maxOverdueDays >= 3;
+            const overdueTxt = d.maxOverdueDays > 0 ? `Trễ ${d.maxOverdueDays} ngày` : 'Đến hạn hôm nay';
+            return `
+              <div class="rm-due-day-item ${isCrit ? 'is-critical' : 'is-overdue'}">
+                <div class="rm-due-day-info">
+                  <div class="rm-due-day-name">
+                    <span class="rm-due-dot"></span>
+                    <b>${_esc(d.dayKey)}</b>
+                    <span class="rm-overdue-tag ${isCrit ? 'crit' : ''}">${_esc(overdueTxt)}</span>
+                  </div>
+                  <div class="rm-due-day-meta">${d.due} câu cần ôn · Chỉ mất ~${d.estQuickMin} phút</div>
+                </div>
+                <button type="button" class="btn btn-sm rm-btn-urgent" onclick="startRoadmapQuickDayDue('${_esc(d.dayKey)}')">
+                  ${ICONS.bolt(13)}<span>Xử gọn Ngày này</span>
+                </button>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>` : `
+      <div class="rm-due-strip is-all-clear">
         <div class="rm-due-left">
-          <span class="rm-due-ico">${ICONS.clock(16)}</span>
+          <span class="rm-due-ico">${ICONS.check(16)}</span>
           <div>
-            <div class="rm-due-title">Ôn bài cũ đến hạn (Lộ trình)</div>
-            <div class="rm-due-sub">${dueCount > 0 ? `${dueCount} câu đến hạn hôm nay` : 'Hôm nay đã hoàn thành hết bài ôn cũ'}</div>
+            <div class="rm-due-title">Sạch nợ bài cũ! Không có Ngày nào quá hạn hôm nay</div>
+            <div class="rm-due-sub">Bạn có thể mở học Ngày mới hoặc bấm "Ôn nhanh riêng Ngày này" ở bất kỳ thẻ Ngày nào bên dưới.</div>
           </div>
         </div>
-        <button type="button" class="btn ${dueCount > 0 ? 'btn-indigo' : ''}" ${dueCount > 0 ? '' : 'disabled'} onclick="startRoadmapDueSession()">
-          ${ICONS.play(14)}<span>Ôn ngay</span>
-        </button>
       </div>`;
 
     const renderStepChip = (dayKey, stepCode, shortLabel, doneCnt, totalCnt) => {
@@ -1957,25 +2488,72 @@
       const partial = !allDone && doneCnt > 0;
       const cls = allDone ? 'is-done' : (partial ? 'is-partial' : '');
       const stateTxt = allDone ? ICONS.check(11) : (partial ? `<span class="rm-step-frac">${doneCnt}/${totalCnt}</span>` : '');
-      return `<button type="button" class="rm-step-chip ${cls}" onclick="startRoadmapDaySession('${_esc(dayKey)}', '${stepCode}')" title="Luyện bước ${stepCode} (${doneCnt}/${totalCnt} câu)"><b>${stepCode}</b><span>${shortLabel}</span>${stateTxt}</button>`;
+      return `<button type="button" class="rm-step-chip ${cls}" onclick="startRoadmapDaySession('${_esc(dayKey)}', '${stepCode}', 0, 'day_all')" title="Luyện bước ${stepCode} cho riêng ${ _esc(dayKey) } (${doneCnt}/${totalCnt} câu)"><b>${stepCode}</b><span>${shortLabel}</span>${stateTxt}</button>`;
     };
 
     const gridHtml = days.length ? `
       <div class="rm-day-grid">
         ${days.map((d) => {
-          const ctaText = d.completed ? 'Ôn lại Ngày này' : (d.studied > 0 ? 'Tiếp tục học' : 'Học Ngày này');
           const breakdown = [];
           if (d.mastered > 0) breakdown.push(`<span class="rm-bd-pill is-mastered">Thuộc ${d.mastered}</span>`);
           if (d.waiting > 0) breakdown.push(`<span class="rm-bd-pill is-waiting">Chờ ôn ${d.waiting}</span>`);
           if (d.due > 0) breakdown.push(`<span class="rm-bd-pill is-due">Cần ôn ${d.due}</span>`);
           if (d.fresh > 0) breakdown.push(`<span class="rm-bd-pill is-fresh">Mới ${d.fresh}</span>`);
+
+          let actionBtnsHtml = '';
+          if (d.due > 0 && d.fresh > 0) {
+            actionBtnsHtml = `
+              <div class="rm-day-dual-btns">
+                <button type="button" class="btn rm-btn-urgent rm-day-start-btn" onclick="startRoadmapQuickDayDue('${_esc(d.dayKey)}')">
+                  ${ICONS.bolt(14)}<span>Ôn ${d.due} câu đến hạn (~${d.estQuickMin}p)</span>
+                </button>
+                <button type="button" class="btn btn-indigo rm-day-sec-btn" onclick="startRoadmapNewCardsDay('${_esc(d.dayKey)}')">
+                  ${ICONS.play(13)}<span>Học tiếp ${d.fresh} câu mới</span>
+                </button>
+              </div>`;
+          } else if (d.due > 0) {
+            actionBtnsHtml = `
+              <div class="rm-day-dual-btns">
+                <button type="button" class="btn rm-btn-urgent rm-day-start-btn" onclick="startRoadmapQuickDayDue('${_esc(d.dayKey)}')">
+                  ${ICONS.bolt(14)}<span>Xử gọn ${d.due} câu đến hạn (~${d.estQuickMin}p)</span>
+                </button>
+                <button type="button" class="btn rm-day-sec-btn" onclick="startRoadmapDaySession('${_esc(d.dayKey)}', 'A', 0, 'day_all')">
+                  ${ICONS.headphones(13)}<span>Ôn kỹ 3 bước A-B-C</span>
+                </button>
+              </div>`;
+          } else if (d.fresh > 0) {
+            actionBtnsHtml = `
+              <div class="rm-day-dual-btns">
+                <button type="button" class="btn btn-indigo rm-day-start-btn" onclick="startRoadmapNewCardsDay('${_esc(d.dayKey)}')">
+                  ${ICONS.play(14)}<span>${d.studied > 0 ? `Học tiếp ${d.fresh} câu mới` : `Học Ngày mới (${d.total} câu)`}</span>
+                </button>
+                <button type="button" class="btn rm-day-sec-btn" onclick="startRoadmapQuickDayAll('${_esc(d.dayKey)}')">
+                  ${ICONS.bolt(13)}<span>Ôn nhanh cả Ngày (~2p)</span>
+                </button>
+              </div>`;
+          } else {
+            actionBtnsHtml = `
+              <div class="rm-day-dual-btns">
+                <button type="button" class="btn btn-indigo rm-day-start-btn" onclick="startRoadmapQuickDayAll('${_esc(d.dayKey)}')">
+                  ${ICONS.bolt(14)}<span>Ôn nhanh riêng Ngày này (~2p)</span>
+                </button>
+                <button type="button" class="btn rm-day-sec-btn" onclick="startRoadmapDaySession('${_esc(d.dayKey)}', 'A', 0, 'day_all')">
+                  ${ICONS.headphones(13)}<span>Luyện kỹ A-B-C</span>
+                </button>
+              </div>`;
+          }
+
           return `
-          <article class="rm-day-card ${d.completed ? 'is-completed' : (d.studied > 0 ? 'is-started' : '')}">
+          <article class="rm-day-card decay-${d.decayLevel} ${d.completed ? 'is-completed' : (d.studied > 0 ? 'is-started' : '')}">
             <div class="rm-day-head">
               <h3 class="rm-day-title">${_esc(d.dayKey)}</h3>
-              <span class="rm-day-count ${d.completed ? 'done' : ''}">
-                ${d.completed ? ICONS.check(12) : ''} ${d.total} câu
+              <span class="rm-day-count ${d.clearedToday || d.completed ? 'done' : ''}">
+                ${d.clearedToday || d.completed ? ICONS.check(12) : ''} ${d.total} câu
               </span>
+            </div>
+            <div class="rm-decay-strip is-${d.decayLevel}">
+              <span class="rm-decay-lbl">${_esc(d.decayLabel)}</span>
+              ${d.studied > 0 ? `<span class="rm-decay-pct mono">${d.retentionPct}% nhớ</span>` : ''}
             </div>
             <div class="rm-day-prog-wrap">
               <div class="rm-day-prog-meta">
@@ -1993,12 +2571,10 @@
               ${renderStepChip(d.dayKey, 'B', 'Nói', d.stepCounts.B, d.total)}
               ${renderStepChip(d.dayKey, 'C', 'Biến số', d.stepCounts.C, d.total)}
             </div>
-            <button type="button" class="btn btn-indigo rm-day-start-btn" onclick="startRoadmapDaySession('${_esc(d.dayKey)}')">
-              ${ICONS.play(14)}<span>${ctaText}</span>
-            </button>
+            ${actionBtnsHtml}
             <div class="rm-day-sub-actions">
               <button type="button" class="btn btn-sm rm-day-list-btn" onclick="openRoadmapDayList('${_esc(d.dayKey)}')">
-                ${ICONS.list(14)}<span>Xem danh sách</span>
+                ${ICONS.list(14)}<span>Xem danh sách câu</span>
               </button>
               <button type="button" class="btn btn-sm rm-day-del-btn" title="Xóa cả ngày ${ _esc(d.dayKey) }" onclick="confirmDeleteRoadmapDay('${_esc(d.dayKey)}')">
                 ${ICONS.trash(14)}
@@ -2263,7 +2839,10 @@
 
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
-      if (step === 'A') {
+      if (step === 'Q') {
+        if (!reflexState.qFlipped) flipModeQCard();
+        else replayModeQAudio();
+      } else if (step === 'A') {
         if (!reflexState.aStarted) startModeAAudioSession();
         else if (reflexState.aPhase !== 'flipped') flipModeACard();
         else replayModeACard();
@@ -2279,7 +2858,10 @@
 
     if (e.key === 'r' || e.key === 'R') {
       e.preventDefault();
-      if (step === 'A') replayModeACard();
+      if (step === 'Q') {
+        if (!reflexState.qFlipped) previewModeQAudio();
+        else replayModeQAudio();
+      } else if (step === 'A') replayModeACard();
       else if (step === 'B') playModeBSampleAudio();
       else if (step === 'C') speakCurrentSlotSwapSentence();
       return;
@@ -2298,7 +2880,8 @@
     }
 
     if (['1', '2', '3'].includes(e.key) && card) {
-      const canGrade = (step === 'A' && reflexState.aPhase === 'flipped')
+      const canGrade = (step === 'Q' && reflexState.qFlipped)
+        || (step === 'A' && reflexState.aPhase === 'flipped')
         || (step === 'B' && reflexState.bFlipped)
         || step === 'C';
       if (canGrade) {
@@ -2308,18 +2891,392 @@
     }
   });
 
+  // -------------------------------------------------------------------------
+  // GENTLE EVENING REMINDER (20:30 DEFAULT · ISOLATED INSIDE ENG + SMALL DOT)
+  // -------------------------------------------------------------------------
+  const EVENING_COACH_STORAGE_KEY = 'mrl-eng-evening-reminder-v2';
+  let _eveningCoachIntervalId = null;
+
+  function _defaultStrictCoachPrefs() {
+    return {
+      date: _localTodayKey(),
+      reminderEnabled: true,
+      reminderTime: '20:30',
+      firedTodayTime: '',
+      soundEnabled: true,
+    };
+  }
+
+  function _loadStrictCoachPrefs() {
+    const today = _localTodayKey();
+    const base = _defaultStrictCoachPrefs();
+    try {
+      const raw = localStorage.getItem(EVENING_COACH_STORAGE_KEY);
+      if (!raw) return base;
+      const parsed = JSON.parse(raw) || {};
+      const sameDay = parsed.date === today;
+      const rawTime = String(parsed.reminderTime || '').trim();
+      return {
+        date: today,
+        reminderEnabled: parsed.reminderEnabled !== false,
+        reminderTime: /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : base.reminderTime,
+        firedTodayTime: sameDay ? String(parsed.firedTodayTime || '') : '',
+        soundEnabled: parsed.soundEnabled !== false,
+      };
+    } catch (_) {
+      return base;
+    }
+  }
+
+  function _saveStrictCoachPrefs(prefs) {
+    try {
+      localStorage.setItem(EVENING_COACH_STORAGE_KEY, JSON.stringify({ ...prefs, date: _localTodayKey() }));
+    } catch (_) {}
+  }
+
+  function _playStrictCoachChime() {
+    const prefs = _loadStrictCoachPrefs();
+    if (!prefs.soundEnabled) return;
+    try {
+      const AudioCtx = global.AudioContext || global.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const playTone = (freq, startSec, durSec) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + startSec);
+        gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + startSec + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startSec + durSec);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + startSec);
+        osc.stop(ctx.currentTime + startSec + durSec + 0.02);
+      };
+      playTone(587.33, 0, 0.14);
+      playTone(783.99, 0.16, 0.22);
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 600);
+    } catch (_) {}
+  }
+
+  function _fireDesktopStrictNotification(coach, timeLabel) {
+    try {
+      if (typeof global.Notification === 'undefined' || global.Notification.permission !== 'granted') return;
+      const top = coach.topTargetDay;
+      if (!top) return;
+      const body = top.due > 0
+        ? `Tới giờ hẹn ${timeLabel} · "${top.dayKey}" có ${top.due} câu cần ôn (~${top.estQuickMin} phút).`
+        : `Tới giờ hẹn ${timeLabel} · Dành ~2 phút học "${top.dayKey}" cho hôm nay nhé.`;
+      const notif = new global.Notification('NC38 · Đến giờ ôn Tiếng Anh buổi tối', {
+        body,
+        icon: '/static/icons/icon-nc-192.png',
+        tag: 'nc38-eng-evening-reminder',
+        renotify: false,
+      });
+      notif.onclick = () => {
+        try { global.focus(); } catch (_) {}
+        notif.close();
+        if (typeof enterWorkspace === 'function') enterWorkspace('english', 'en-quiz');
+      };
+    } catch (_) {}
+  }
+
+  function _showEveningReminderToast(coach, timeLabel) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const old = document.getElementById('eng-evening-toast');
+    if (old) old.remove();
+
+    const top = coach.topTargetDay;
+    const subTxt = top
+      ? (top.due > 0 ? `${top.dayKey} (${top.due} câu ~${top.estQuickMin}p)` : `${top.dayKey} (${top.fresh} câu mới)`)
+      : 'Mục tiêu 1 Ngày (~2 phút)';
+
+    const t = document.createElement('div');
+    t.id = 'eng-evening-toast';
+    t.className = 'toast eng-evening-toast';
+    t.setAttribute('data-no-i18n', '1');
+    t.innerHTML = `
+      <div class="eng-ev-toast-body">
+        <div class="eng-ev-toast-title">⏰ ${_esc(timeLabel)} · Nhắc ôn Tiếng Anh tối</div>
+        <div class="eng-ev-toast-sub">${_esc(subTxt)}</div>
+      </div>
+      <div class="eng-ev-toast-acts">
+        <button type="button" class="btn btn-sm btn-indigo" data-ev-open="1">Vào ENG</button>
+        <button type="button" class="toast-x" data-ev-close="1" aria-label="Đóng">×</button>
+      </div>`;
+
+    const dismiss = () => {
+      t.style.opacity = '0';
+      setTimeout(() => t.remove(), 220);
+    };
+    t.querySelector('[data-ev-close]')?.addEventListener('click', dismiss);
+    t.querySelector('[data-ev-open]')?.addEventListener('click', () => {
+      dismiss();
+      if (typeof enterWorkspace === 'function') enterWorkspace('english', 'en-quiz');
+    });
+
+    container.appendChild(t);
+    setTimeout(() => {
+      if (t.isConnected) dismiss();
+    }, 15000);
+  }
+
+  async function requestStrictNotificationPermission() {
+    try {
+      if (typeof global.Notification === 'undefined') {
+        if (typeof showToast === 'function') showToast('Trình duyệt này không hỗ trợ Web Notification', 'info');
+        return;
+      }
+      const perm = await global.Notification.requestPermission();
+      if (perm === 'granted') {
+        if (typeof showToast === 'function') showToast('Đã bật Thông báo Windows cho lịch nhắc buổi tối!', 'success');
+      } else if (typeof showToast === 'function') {
+        showToast('Quyền thông báo đang bị chặn trong cài đặt trình duyệt', 'error');
+      }
+      if (isStrictCoachModalOpen()) _renderStrictCoachModalBody();
+    } catch (_) {}
+  }
+
+  function isStrictCoachModalOpen() {
+    const el = document.getElementById('eng-strict-coach-modal');
+    return Boolean(el && !el.classList.contains('hidden'));
+  }
+
+  function _isActivelyStudyingRoadmapSession() {
+    return Boolean(
+      typeof state !== 'undefined'
+      && state.activeWorkspace === 'english'
+      && state.activeTab === 'en-quiz'
+      && state.enRoadmap?.view === 'session'
+      && !state.enRoadmap?.stepDone
+    );
+  }
+
+  function _syncWsEnglishTabDebtBadge(coach) {
+    const showDot = Boolean(coach.strictAlertActive);
+    const debtCnt = coach.dueDays.length;
+    const wsBtn = document.getElementById('ws-pill-english');
+    if (wsBtn) {
+      const isEn = typeof state !== 'undefined' && state.appLang === 'en';
+      if (showDot) {
+        const tip = isEn
+          ? (debtCnt > 0 ? `English: ${debtCnt} day(s) waiting for review` : 'English: Today\'s study pending')
+          : (debtCnt > 0 ? `Tiếng Anh: Có ${debtCnt} Ngày chờ ôn tập` : 'Tiếng Anh: Chưa hoàn thành 1 Ngày hôm nay');
+        wsBtn.innerHTML = `ENG<span class="ws-debt-dot" aria-hidden="true"></span>`;
+        wsBtn.title = tip;
+      } else {
+        wsBtn.textContent = 'ENG';
+        wsBtn.removeAttribute('title');
+      }
+    }
+    const mobBtn = document.querySelector('.mob-nav-btn[data-mob-tab="english"]');
+    if (mobBtn) {
+      let badge = mobBtn.querySelector('.mob-eng-debt-dot');
+      if (showDot) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'mob-eng-debt-dot';
+          badge.setAttribute('aria-hidden', 'true');
+          mobBtn.appendChild(badge);
+        }
+        badge.textContent = '';
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+  }
+
+  function refreshStrictCoachUi() {
+    const coach = getRoadmapCoachStatus();
+    _syncWsEnglishTabDebtBadge(coach);
+    if (typeof renderStreakBadges === 'function') renderStreakBadges();
+    if (document.title !== 'NC38') {
+      document.title = 'NC38';
+    }
+    if (isStrictCoachModalOpen()) {
+      _renderStrictCoachModalBody();
+    }
+  }
+
+  function onGlobalStreakBadgeClick(event) {
+    if (event) event.stopPropagation();
+    if (typeof state !== 'undefined' && state.activeWorkspace === 'english') {
+      openStrictCoachModal(false);
+      return;
+    }
+    if (typeof enterWorkspace === 'function') enterWorkspace('english', 'en-quiz');
+  }
+
+  function openStrictCoachModal() {
+    const modal = document.getElementById('eng-strict-coach-modal');
+    if (!modal) return;
+    const closeX = document.getElementById('eng-coach-close-x');
+    if (closeX) closeX.classList.remove('hidden');
+    _renderStrictCoachModalBody();
+    modal.classList.remove('hidden');
+  }
+
+  function closeStrictCoachModal() {
+    document.getElementById('eng-strict-coach-modal')?.classList.add('hidden');
+    return true;
+  }
+
+  function onStrictCoachBackdropClick(event) {
+    if (event && event.target && event.target.id === 'eng-strict-coach-modal') {
+      closeStrictCoachModal();
+    }
+  }
+
+  function snoozeStrictCoach() {
+    closeStrictCoachModal();
+  }
+
+  function updateStrictCoachSetting(field, value) {
+    const prefs = _loadStrictCoachPrefs();
+    if (field === 'reminderEnabled') {
+      prefs.reminderEnabled = Boolean(value);
+    } else if (field === 'reminderTime' || field === 'scheduleTime') {
+      const nextTime = String(value || '').trim();
+      if (/^\d{2}:\d{2}$/.test(nextTime)) {
+        if (nextTime !== prefs.reminderTime) prefs.firedTodayTime = '';
+        prefs.reminderTime = nextTime;
+      }
+    } else if (field === 'soundEnabled') {
+      prefs.soundEnabled = Boolean(value);
+    }
+    _saveStrictCoachPrefs(prefs);
+    if (isStrictCoachModalOpen()) _renderStrictCoachModalBody();
+    if (typeof state !== 'undefined' && state.activeWorkspace === 'english' && state.activeTab === 'en-quiz' && state.enRoadmap?.view !== 'session') {
+      _rerenderRoadmap();
+    }
+  }
+
+  function notifyStrictCoachAfterRepairAction() {
+    // Đã tắt hoàn toàn để không làm phiền trong giờ sửa chữa kỹ thuật
+  }
+
+  function _renderStrictCoachModalBody() {
+    const host = document.getElementById('eng-strict-coach-body');
+    if (!host) return;
+    const coach = getRoadmapCoachStatus();
+    const prefs = _loadStrictCoachPrefs();
+    const top = coach.topTargetDay;
+    const notifPerm = typeof global.Notification !== 'undefined' ? global.Notification.permission : 'unsupported';
+
+    const quickStartBtn = (coach.strictAlertActive && top)
+      ? `<button type="button" class="btn btn-indigo" onclick="closeStrictCoachModal(); ${top.due > 0 ? `startRoadmapQuickDayDue('${_esc(top.dayKey)}')` : `startRoadmapNewCardsDay('${_esc(top.dayKey)}')`}">
+           ${ICONS.bolt(14)}<span>Ôn "${_esc(top.dayKey)}" ngay (~${top.estQuickMin}p)</span>
+         </button>`
+      : '';
+
+    host.innerHTML = `
+      <div class="eng-coach-settings">
+        <div class="eng-coach-set-row">
+          <label class="eng-coach-chk eng-coach-main-toggle">
+            <input type="checkbox" ${prefs.reminderEnabled ? 'checked' : ''} onchange="updateStrictCoachSetting('reminderEnabled', this.checked)" />
+            <span>Bật nhắc học buổi tối mỗi ngày</span>
+          </label>
+          <input
+            type="time"
+            class="inp mono eng-time-inp"
+            value="${_esc(prefs.reminderTime || '20:30')}"
+            ${prefs.reminderEnabled ? '' : 'disabled'}
+            onchange="updateStrictCoachSetting('reminderTime', this.value)"
+          />
+        </div>
+        <div class="eng-coach-hint">
+          Chỉ nhắc nhẹ 1 lần vào khung giờ trên nếu hôm nay chưa hoàn thành 1 Ngày, và không bao giờ bung popup chặn màn hình khi bạn đang làm ở MRL / PLC / NET.
+        </div>
+        <div class="eng-coach-set-toggles">
+          <label class="eng-coach-chk">
+            <input type="checkbox" ${prefs.soundEnabled ? 'checked' : ''} onchange="updateStrictCoachSetting('soundEnabled', this.checked)" />
+            <span>Âm báo nhẹ khi tới giờ</span>
+          </label>
+          ${notifPerm === 'granted'
+            ? `<span class="eng-notif-ok">✓ Đã bật Thông báo Windows</span>`
+            : (notifPerm !== 'unsupported' ? `<button type="button" class="btn btn-sm" onclick="requestStrictNotificationPermission()">🔔 Bật Thông báo Windows</button>` : '')}
+        </div>
+      </div>
+      <div class="eng-coach-foot">
+        ${quickStartBtn}
+        <button type="button" class="btn" onclick="closeStrictCoachModal()">Đóng</button>
+      </div>`;
+  }
+
+  function _eveningCoachTick() {
+    if (typeof state === 'undefined' || !Array.isArray(state.englishCards)) return;
+    const coach = getRoadmapCoachStatus();
+    _syncWsEnglishTabDebtBadge(coach);
+
+    if (!coach.strictAlertActive) return;
+
+    const prefs = _loadStrictCoachPrefs();
+    if (!prefs.reminderEnabled || !prefs.reminderTime) return;
+
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (hhmm !== prefs.reminderTime || prefs.firedTodayTime === hhmm) return;
+
+    prefs.firedTodayTime = hhmm;
+    _saveStrictCoachPrefs(prefs);
+
+    if (_isActivelyStudyingRoadmapSession()) return;
+
+    _playStrictCoachChime();
+    _fireDesktopStrictNotification(coach, hhmm);
+    _showEveningReminderToast(coach, hhmm);
+  }
+
+  function armStrictCoachEngine() {
+    setTimeout(() => {
+      refreshStrictCoachUi();
+      _eveningCoachTick();
+    }, 1200);
+    if (!_eveningCoachIntervalId) {
+      _eveningCoachIntervalId = setInterval(_eveningCoachTick, 15000);
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', armStrictCoachEngine);
+    } else {
+      armStrictCoachEngine();
+    }
+  }
+
   // Expose public API on window
   global.LMW_WEEK1_DAY1_CARDS = LMW_WEEK1_DAY1_CARDS;
   global.audioRecorderService = audioRecorderService;
   global.normalizeEnglishCard = normalizeEnglishCard;
   global.getRoadmapCards = getRoadmapCards;
   global.getRoadmapDaysSummary = getRoadmapDaysSummary;
+  global.getRoadmapCoachStatus = getRoadmapCoachStatus;
+  global.markRoadmapDayClearedToday = markRoadmapDayClearedToday;
   global.renderEnRoadmapView = renderEnRoadmapView;
   global.cleanupReflexSession = cleanupReflexSession;
   global.backToRoadmapDashboard = backToRoadmapDashboard;
   global.openRoadmapDayList = openRoadmapDayList;
   global.startRoadmapDaySession = startRoadmapDaySession;
+  global.startRoadmapQuickDayDue = startRoadmapQuickDayDue;
+  global.startRoadmapQuickDayAll = startRoadmapQuickDayAll;
+  global.startRoadmapNewCardsDay = startRoadmapNewCardsDay;
   global.startRoadmapDueSession = startRoadmapDueSession;
+  global.previewModeQAudio = previewModeQAudio;
+  global.flipModeQCard = flipModeQCard;
+  global.replayModeQAudio = replayModeQAudio;
+  global.refreshStrictCoachUi = refreshStrictCoachUi;
+  global.onGlobalStreakBadgeClick = onGlobalStreakBadgeClick;
+  global.openStrictCoachModal = openStrictCoachModal;
+  global.closeStrictCoachModal = closeStrictCoachModal;
+  global.isStrictCoachModalOpen = isStrictCoachModalOpen;
+  global.onStrictCoachBackdropClick = onStrictCoachBackdropClick;
+  global.snoozeStrictCoach = snoozeStrictCoach;
+  global.updateStrictCoachSetting = updateStrictCoachSetting;
+  global.requestStrictNotificationPermission = requestStrictNotificationPermission;
+  global.notifyStrictCoachAfterRepairAction = notifyStrictCoachAfterRepairAction;
   global.setRoadmapSessionStep = setRoadmapSessionStep;
   global.restartRoadmapStep = restartRoadmapStep;
   global.startWeakCardsReview = startWeakCardsReview;

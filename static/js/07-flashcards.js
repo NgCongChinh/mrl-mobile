@@ -2188,6 +2188,8 @@ function renderFlashcardStage() {
 
 function _hasOpenOverlay() {
   return (
+    !(document.getElementById('eng-strict-coach-modal')?.classList.contains('hidden') ?? true) ||
+    !(document.getElementById('cold-check-copy-modal')?.classList.contains('hidden') ?? true) ||
     !document.getElementById('lightbox-modal').classList.contains('hidden') ||
     !document.getElementById('crossref-overlay').classList.contains('hidden') ||
     !document.getElementById('repair-modal').classList.contains('hidden') ||
@@ -2259,6 +2261,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (typeof isStrictCoachModalOpen === 'function' && isStrictCoachModalOpen()) {
+      closeStrictCoachModal(false);
+      return;
+    }
+    if (typeof isColdCheckCopyModalOpen === 'function' && isColdCheckCopyModalOpen()) {
+      closeColdCheckCopyModal();
+      return;
+    }
     if (typeof isEnPopupOpen === 'function' && isEnPopupOpen()) {
       closeEnPopups();
       return;

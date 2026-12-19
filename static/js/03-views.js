@@ -68,6 +68,10 @@ function _preserveColdRowForPayload(r, idx) {
     result: String(r.result || '').trim(),
     status: r.status || 'none',
   };
+  const refResult = String(r.ref_result || '').trim();
+  if (refResult) {
+    obj.ref_result = refResult;
+  }
   if (Array.isArray(r.caps)) {
     obj.caps = _cloneCapItemsJS(r.caps);
   } else if (_isCapRowJS(obj)) {
@@ -93,6 +97,7 @@ function _getDisplayColdRowsForCase(c) {
       item: d.item || '',
       result: d.result || '',
       status: d.status || 'none',
+      ...(d.ref_result ? { ref_result: d.ref_result } : {}),
       ...(Array.isArray(d.caps) ? { caps: _cloneCapItemsJS(d.caps) } : {}),
       _isDraft: true,
       _insertAt: typeof d._insertAt === 'number' ? d._insertAt : null,
@@ -472,6 +477,23 @@ function _coldCheckCellHtml(val, c, placeholder = '—') {
     : `<span class="none">${escapeHtml(placeholder)}</span>`;
 }
 
+function _coldCheckResultCellHtml(r, c, placeholder = '—', isEn = _repairIsEnLang()) {
+  const clean = String(r?.result || '').trim();
+  const refClean = String(r?.ref_result || '').trim();
+  if (clean) {
+    const mainHtml = highlightTagsHtml(clean, c?.component_tags, c?.fault_codes);
+    if (refClean && refClean !== clean) {
+      const oneLineRef = refClean.replace(/\s*\n+\s*/g, ' · ');
+      return `${mainHtml}<div class="cc-ref-sub" data-no-i18n="1" title="${escapeHtml((isEn ? 'Previous board: ' : 'Mẫu đo cũ: ') + refClean)}"><span class="cc-ref-sub-lbl">${isEn ? 'Prev:' : 'Mẫu cũ:'}</span> ${escapeHtml(oneLineRef)}</div>`;
+    }
+    return mainHtml;
+  }
+  if (refClean) {
+    return `<div class="cc-ref-ghost" data-no-i18n="1" title="${escapeHtml(isEn ? 'Previous board measurement (click to enter new)' : 'Kết quả đo bo cũ tham khảo (bấm để nhập số đo mới)')}"><span class="cc-ref-tag">${isEn ? 'Prev' : 'Mẫu cũ'}</span><span class="cc-ref-ghost-txt">${escapeHtml(refClean)}</span></div>`;
+  }
+  return `<span class="none">${escapeHtml(placeholder)}</span>`;
+}
+
 function _coldCheckCountMetaHtml(rows, isEn = _repairIsEnLang()) {
   const total = (rows || []).length;
   const faultCount = (rows || []).filter((r) => String(r.status || 'none') === 'fault').length;
@@ -488,20 +510,43 @@ function _coldCheckCountMetaHtml(rows, isEn = _repairIsEnLang()) {
 
 function _renderCapGridRowHtml(cid, ccIdx, cap, capIdx, inline = true, isEn = _repairIsEnLang()) {
   const capId = escapeHtml(cap.id || `cap-${capIdx + 1}`);
-  const unit = escapeHtml(cap.cap_unit || 'µF');
+  const rawUnit = cap.cap_unit || 'µF';
+  const unit = escapeHtml(rawUnit);
+  const refCapVal = String(cap.ref_cap_val || '').trim();
+  const refEsrVal = String(cap.ref_esr_val || '').trim();
+  const refNote = String(cap.ref_note || '').trim();
   if (!inline) {
+    const hasMeas = Boolean(cap.cap_val || cap.esr_val || cap.note);
+    const hasRef = Boolean(refCapVal || refEsrVal || refNote);
+    let refReadonlyHtml = '';
+    if (!hasMeas && hasRef) {
+      const refParts = [];
+      if (refCapVal) refParts.push(`${refCapVal} ${rawUnit}`);
+      if (refEsrVal) refParts.push(`ESR ${refEsrVal} Ω`);
+      if (refNote) refParts.push(refNote);
+      refReadonlyHtml = `<span class="cc-cap-ref-ro mono"><span class="cc-ref-tag">${isEn ? 'Prev' : 'Mẫu cũ'}</span> ${escapeHtml(refParts.join(' | '))}</span>`;
+    }
     return `
       <div class="cc-cap-row readonly" data-cap-idx="${capIdx}" data-cap-id="${capId}">
         <div class="cc-cap-spec-col"><span class="cc-cap-spec-txt">${escapeHtml(cap.spec || '—')}</span></div>
         <div class="cc-cap-meas-col">
-          ${cap.cap_val ? `<span class="cc-cap-val-txt mono">${escapeHtml(cap.cap_val)} ${unit}</span>` : '<span class="none">—</span>'}
-          ${cap.esr_val ? `<span class="cc-cap-sep">|</span><span class="cc-cap-esr-lbl">ESR</span><span class="cc-cap-esr-txt mono">${escapeHtml(cap.esr_val)} Ω</span>` : ''}
-          ${cap.note ? `<span class="cc-cap-note-txt">${escapeHtml(cap.note)}</span>` : ''}
+          ${hasMeas ? `
+            ${cap.cap_val ? `<span class="cc-cap-val-txt mono">${escapeHtml(cap.cap_val)} ${unit}</span>` : '<span class="none">—</span>'}
+            ${cap.esr_val ? `<span class="cc-cap-sep">|</span><span class="cc-cap-esr-lbl">ESR</span><span class="cc-cap-esr-txt mono">${escapeHtml(cap.esr_val)} Ω</span>` : ''}
+            ${cap.note ? `<span class="cc-cap-note-txt">${escapeHtml(cap.note)}</span>` : ''}
+          ` : (refReadonlyHtml || '<span class="none">—</span>')}
         </div>
       </div>`;
   }
+  const valTitle = refCapVal ? `title="${escapeHtml((isEn ? 'Previous: ' : 'Mẫu cũ: ') + refCapVal + ' ' + rawUnit)}"` : '';
+  const esrTitle = refEsrVal ? `title="${escapeHtml((isEn ? 'Previous: ESR ' : 'Mẫu cũ: ESR ') + refEsrVal + ' Ω')}"` : '';
+  const noteTitle = refNote ? `title="${escapeHtml((isEn ? 'Previous note: ' : 'Ghi chú cũ: ') + refNote)}"` : '';
+  const notePh = refNote ? ((isEn ? 'Prev: ' : 'Mẫu: ') + refNote) : (isEn ? 'note...' : 'ghi chú...');
   return `
-    <div class="cc-cap-row" data-cap-idx="${capIdx}" data-cap-id="${capId}">
+    <div class="cc-cap-row" data-cap-idx="${capIdx}" data-cap-id="${capId}"
+         data-ref-cap-val="${escapeHtml(refCapVal)}"
+         data-ref-esr-val="${escapeHtml(refEsrVal)}"
+         data-ref-note="${escapeHtml(refNote)}">
       <div class="cc-cap-spec-col">
         <input type="text" class="cc-cap-inp cc-cap-spec" data-cap-field="spec" spellcheck="false"
                placeholder="${isEn ? 'e.g. 470µF/50V' : 'VD: 470µF/50V'}"
@@ -511,8 +556,8 @@ function _renderCapGridRowHtml(cid, ccIdx, cap, capIdx, inline = true, isEn = _r
       </div>
       <div class="cc-cap-meas-col">
         <div class="cc-cap-val-group">
-          <input type="text" class="cc-cap-inp cc-cap-val mono" data-cap-field="cap_val" spellcheck="false"
-                 placeholder="${isEn ? 'Meas' : 'Đo'}"
+          <input type="text" class="cc-cap-inp cc-cap-val mono ${refCapVal ? 'has-ref' : ''}" data-cap-field="cap_val" spellcheck="false"
+                 placeholder="${escapeHtml(refCapVal || (isEn ? 'Meas' : 'Đo'))}" ${valTitle}
                  value="${escapeHtml(cap.cap_val || '')}"
                  onkeydown="onCapInputKeydown(event, '${cid}', ${ccIdx}, ${capIdx}, 'cap_val')"
                  onblur="onCapInputBlur(event, '${cid}', ${ccIdx})" />
@@ -524,15 +569,15 @@ function _renderCapGridRowHtml(cid, ccIdx, cap, capIdx, inline = true, isEn = _r
         <span class="cc-cap-sep">|</span>
         <div class="cc-cap-esr-group">
           <span class="cc-cap-esr-lbl">ESR</span>
-          <input type="text" class="cc-cap-inp cc-cap-esr mono" data-cap-field="esr_val" spellcheck="false"
-                 placeholder="0.00"
+          <input type="text" class="cc-cap-inp cc-cap-esr mono ${refEsrVal ? 'has-ref' : ''}" data-cap-field="esr_val" spellcheck="false"
+                 placeholder="${escapeHtml(refEsrVal || '0.00')}" ${esrTitle}
                  value="${escapeHtml(cap.esr_val || '')}"
                  onkeydown="onCapInputKeydown(event, '${cid}', ${ccIdx}, ${capIdx}, 'esr_val')"
                  onblur="onCapInputBlur(event, '${cid}', ${ccIdx})" />
           <span class="cc-cap-ohm">Ω</span>
         </div>
-        <input type="text" class="cc-cap-inp cc-cap-note" data-cap-field="note" spellcheck="false"
-               placeholder="${isEn ? 'note...' : 'ghi chú...'}"
+        <input type="text" class="cc-cap-inp cc-cap-note ${refNote ? 'has-ref' : ''}" data-cap-field="note" spellcheck="false"
+               placeholder="${escapeHtml(notePh)}" ${noteTitle}
                value="${escapeHtml(cap.note || '')}"
                onkeydown="onCapInputKeydown(event, '${cid}', ${ccIdx}, ${capIdx}, 'note')"
                onblur="onCapInputBlur(event, '${cid}', ${ccIdx})" />
@@ -555,7 +600,7 @@ function renderRepairColdCheckBlockHtml(c, inline = true) {
     return `
       <div class="rep-collapsed-bar rep-cold-bar">
         <button type="button" class="rep-collapsed-trigger" onclick="addColdCheckRowInline('${cid}', true)">${isEn ? '+ Add Cold Check' : '+ Thêm đo nguội (Cold Check)'}</button>
-        <button type="button" class="btn btn-sm rep-tpl-btn" onclick="insertColdCheckTemplateInline('${cid}')">⚡ ${isEn ? 'Insert Cold Check Template' : 'Chèn mẫu đo nguội'}</button>
+        <button type="button" class="btn btn-sm rep-tpl-btn" onclick="openColdCheckTemplatePicker('inline', '${cid}')">⚡ ${isEn ? 'Cold Check Template' : 'Mẫu đo nguội'}</button>
       </div>`;
   }
 
@@ -583,7 +628,7 @@ function renderRepairColdCheckBlockHtml(c, inline = true) {
           </div>
         </td>`;
     } else {
-      const resHtml = _coldCheckCellHtml(r.result, c, resPh);
+      const resHtml = _coldCheckResultCellHtml(r, c, resPh, isEn);
       const resAttrs = inline
         ? `class="cc-cell cc-cell-result cc-editable" data-cc-idx="${idx}" data-cc-field="result" onmousedown="onColdCheckCellMouseDown('${cid}', ${idx})" onclick="onRepairEditableClick(event, function(){ startColdCheckCellEdit('${cid}', ${idx}, 'result'); })"`
         : `class="cc-cell cc-cell-result"`;
@@ -612,7 +657,7 @@ function renderRepairColdCheckBlockHtml(c, inline = true) {
         </div>
         <span class="rep-head-acts">
           <span class="rep-save-st" data-save-st="cold"></span>
-          ${inline ? `<button type="button" class="btn btn-sm rep-tpl-btn" onmousedown="event.preventDefault()" onclick="insertColdCheckTemplateInline('${cid}')">⚡ ${isEn ? 'Template' : 'Mẫu đo nguội'}</button>` : ''}
+          ${inline ? `<button type="button" class="btn btn-sm rep-tpl-btn" onmousedown="event.preventDefault()" onclick="openColdCheckTemplatePicker('inline', '${cid}')">⚡ ${isEn ? 'Template' : 'Mẫu đo nguội'}</button>` : ''}
           ${inline ? `<button type="button" class="btn btn-sm cc-add-btn" onmousedown="event.preventDefault()" onclick="addColdCheckRowInline('${cid}', true)">+ ${isEn ? 'Add row' : 'Thêm dòng'}</button>` : ''}
         </span>
       </div>
@@ -879,7 +924,13 @@ function _restoreFieldHost(ed, c, overrideVal = null) {
     delete ed.hostEl.dataset.viTextOrig;
     ed.hostEl.classList.remove('rep-inline-editing');
     ed.hostEl.classList.add('cc-editable');
-    ed.hostEl.innerHTML = _coldCheckCellHtml(val, c, ph);
+    if (ed.field === 'result') {
+      const dispRows = _getDisplayColdRowsForCase(c);
+      const curRow = dispRows[ed.rowIdx] || {};
+      ed.hostEl.innerHTML = _coldCheckResultCellHtml({ ...curRow, result: val }, c, ph, isEn);
+    } else {
+      ed.hostEl.innerHTML = _coldCheckCellHtml(val, c, ph);
+    }
     return;
   }
   if (ed.target === 'note') {
@@ -1056,11 +1107,29 @@ async function startColdCheckCellEdit(caseId, rowIdx, field) {
       commitActiveRepairInlineEdit({ keepBlankDraftRow: Boolean(ed._movingWithinRow) });
     });
   } else {
+    const refResult = String(row.ref_result || '').trim();
     const ph = isEn
       ? 'Result / Measurements (Enter newline, Ctrl+Enter new row)...'
       : 'Kết quả / Thông số đo (Enter xuống dòng, Ctrl+Enter thêm dòng)...';
-    hostEl.innerHTML = `<textarea class="inp cc-inline-ta" rows="1" spellcheck="false" placeholder="${escapeHtml(ph)}"></textarea>`;
+    const refBarHtml = refResult
+      ? `<div class="cc-inline-ref-bar" data-no-i18n="1">
+           <div class="cc-inline-ref-txt"><span class="cc-ref-tag">${isEn ? 'Prev' : 'Mẫu cũ'}</span><span class="cc-inline-ref-val">${escapeHtml(refResult)}</span></div>
+           <button type="button" class="cc-inline-ref-fill" tabindex="-1" onmousedown="event.preventDefault()" title="${isEn ? 'Copy previous board value into input' : 'Điền nhanh giá trị giống mẫu cũ'}">${isEn ? 'Use same' : 'Giống mẫu'}</button>
+         </div>`
+      : '';
+    hostEl.innerHTML = `<textarea class="inp cc-inline-ta" rows="1" spellcheck="false" placeholder="${escapeHtml(ph)}"></textarea>${refBarHtml}`;
     const ta = hostEl.querySelector('.cc-inline-ta');
+    const fillBtn = hostEl.querySelector('.cc-inline-ref-fill');
+    if (fillBtn && ta) {
+      fillBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ta.value = refResult;
+        _autoResizeRepairTextarea(ta, 36);
+        ta.focus({ preventScroll: true });
+        try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
+      });
+    }
     ta.value = orig;
     _autoResizeRepairTextarea(ta, 36);
     ta.focus({ preventScroll: true });
@@ -1174,6 +1243,624 @@ async function insertColdCheckTemplateInline(caseId) {
 
   await startColdCheckCellEdit(caseId, firstNewIdx, 'result');
   patchRepairCaseInline(caseId, { cold_check_json: nextRows }, 'cold', { rollback });
+}
+
+// ---------------------------------------------------------------------------
+// Cold Check Template Picker & Copy from Similar Repaired Board
+// ---------------------------------------------------------------------------
+const _ccCopyPickerState = {
+  targetMode: 'inline', // 'inline' | 'modal'
+  targetCaseId: null,
+  selectedSrcId: null,
+  checkedByCase: {},
+  lastClickedIdx: null,
+  mergeMode: 'merge', // 'merge' | 'append' | 'replace'
+  searchQuery: '',
+};
+
+const _CC_STOPWORDS = new Set([
+  'BO', 'MẠCH', 'MACH', 'BIẾN', 'BIEN', 'TẦN', 'TAN', 'DRIVE', 'CIRCUIT',
+  'MARKING', 'CODE', 'BOARD', 'PCB', 'MAIN', 'POWER', 'CONTROL', 'SUPPLY',
+  'MODULE', 'INVERTER', 'SERVO', 'PLC', 'HMI', 'MÀN', 'MAN', 'HÌNH', 'HINH',
+  'CARD', 'UNIT', 'TYPE', 'MODEL', 'PART', 'NO', 'SERIES', 'ASSY',
+]);
+
+const _CC_REPAIR_ACTION_RE = /^(?:thay|tháo|hàn|gắn|lắp|nhấc|câu\s+dây|cắt\s+mạch|nối\s+tắt|đấu\s+tắt|vệ\s+sinh|cấp\s+nguồn|cấp\s+dc|cấp\s+áp|test\s+nóng|chạy\s+thử|replace|remove|desolder|solder|clean|apply\s+power|inject)\b/i;
+
+function isColdCheckCopyModalOpen() {
+  const el = document.getElementById('cold-check-copy-modal');
+  return Boolean(el && !el.classList.contains('hidden'));
+}
+
+function closeColdCheckCopyModal() {
+  const el = document.getElementById('cold-check-copy-modal');
+  if (el) el.classList.add('hidden');
+}
+
+function _isRepairActionColdRow(r) {
+  return _CC_REPAIR_ACTION_RE.test(String(r?.item || '').trim());
+}
+
+function _extractBoardSimilarityTokens(brandModel) {
+  const raw = String(brandModel || '').toUpperCase();
+  const rawParts = raw.split(/[\s,;:/\\|()[\]{}"'<>]+/).map((t) => t.replace(/^[-._]+|[-._]+$/g, '')).filter(Boolean);
+  const codeTokens = new Set();
+  const brandTokens = new Set();
+
+  rawParts.forEach((tok) => {
+    if (!tok || _CC_STOPWORDS.has(tok)) return;
+    const hasAlpha = /[A-Z]/.test(tok);
+    const hasDigit = /\d/.test(tok);
+    const isPowerRating = /^\d+(?:\.\d+)?(?:KW|HP|W|V|VDC|VAC|A)$/i.test(tok);
+    if (!isPowerRating && ((hasAlpha && hasDigit && tok.length >= 4) || (/^\d+$/.test(tok) && tok.length >= 5))) {
+      codeTokens.add(tok);
+      tok.split(/[.-]+/).forEach((sub) => {
+        if (sub.length >= 5 && /[A-Z]/.test(sub) && /\d/.test(sub)) {
+          codeTokens.add(sub);
+        }
+      });
+    } else if (tok.length >= 3) {
+      brandTokens.add(tok);
+    }
+  });
+  return { codeTokens: Array.from(codeTokens), brandTokens: Array.from(brandTokens) };
+}
+
+function _getColdCheckPickerTargetMeta() {
+  if (_ccCopyPickerState.targetMode === 'modal') {
+    const id = String(document.getElementById('rep-form-id')?.value || '').trim();
+    const brand_model = String(document.getElementById('rep-form-model')?.value || '').trim();
+    const device_category = String(document.getElementById('rep-form-category')?.value || '').trim();
+    const rawTags = String(document.getElementById('rep-form-tags')?.value || '');
+    const component_tags = rawTags.split(',').map((x) => x.trim()).filter(Boolean);
+    return { id, brand_model, device_category, component_tags };
+  }
+  const c = _getRepairCaseById(_ccCopyPickerState.targetCaseId);
+  return {
+    id: c?.id || '',
+    brand_model: c?.brand_model || '',
+    device_category: c?.device_category || '',
+    component_tags: Array.isArray(c?.component_tags) ? c.component_tags : [],
+  };
+}
+
+function _scoreColdCheckSourceCase(targetMeta, cand) {
+  const { codeTokens, brandTokens } = _extractBoardSimilarityTokens(targetMeta.brand_model);
+  const candModelUp = String(cand.brand_model || '').toUpperCase();
+  let score = 0;
+  let exactCode = false;
+  let brandHits = 0;
+
+  codeTokens.forEach((ct) => {
+    if (candModelUp.includes(ct)) {
+      score += 110;
+      exactCode = true;
+    }
+  });
+  brandTokens.forEach((bt) => {
+    if (candModelUp.includes(bt)) {
+      score += 20;
+      brandHits += 1;
+    }
+  });
+
+  const sameCat = Boolean(targetMeta.device_category && cand.device_category === targetMeta.device_category);
+  if (sameCat) score += 10;
+
+  const targetTagSet = new Set((targetMeta.component_tags || []).map((t) => String(t || '').trim().toUpperCase()).filter(Boolean));
+  let tagHits = 0;
+  (cand.component_tags || []).forEach((t) => {
+    const up = String(t || '').trim().toUpperCase();
+    if (up && targetTagSet.has(up)) tagHits += 1;
+  });
+  score += Math.min(tagHits, 5) * 3;
+
+  let badge = '';
+  if (exactCode) badge = 'exact';
+  else if (brandHits >= 1 && (sameCat || brandHits >= 2 || tagHits >= 2)) badge = 'similar';
+  return { score, badge };
+}
+
+function _getCandidateColdCheckSourceCases() {
+  const targetMeta = _getColdCheckPickerTargetMeta();
+  const q = String(_ccCopyPickerState.searchQuery || '').trim().toLowerCase();
+  const list = [];
+
+  (state.repairCases || []).forEach((rc) => {
+    if (!rc || (targetMeta.id && rc.id === targetMeta.id)) return;
+    const rows = _resolveColdCheckRowsForCase(rc);
+    if (!rows.length) return;
+    if (q) {
+      const hay = [
+        rc.id,
+        rc.brand_model,
+        rc.device_category,
+        typeof categoryLabel === 'function' ? categoryLabel(rc.device_category) : '',
+        rc.cold_check_raw,
+        ...(rc.component_tags || []),
+        ...(rc.fault_codes || []),
+      ].join(' ').toLowerCase();
+      if (!hay.includes(q)) return;
+    }
+    const sim = _scoreColdCheckSourceCase(targetMeta, rc);
+    list.push({ rc, rows, score: sim.score, badge: sim.badge });
+  });
+
+  list.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return String(b.rc.record_date || '').localeCompare(String(a.rc.record_date || ''))
+      || String(b.rc.id || '').localeCompare(String(a.rc.id || ''));
+  });
+  return list;
+}
+
+function _ensureCheckedSetForSourceCase(srcId, rows) {
+  if (!_ccCopyPickerState.checkedByCase[srcId]) {
+    const all = new Set();
+    rows.forEach((_, idx) => all.add(idx));
+    _ccCopyPickerState.checkedByCase[srcId] = all;
+  }
+  return _ccCopyPickerState.checkedByCase[srcId];
+}
+
+function _syncColdCheckCopyModalChromeLocale() {
+  const isEn = _repairIsEnLang();
+  const heading = document.getElementById('cc-copy-heading');
+  if (heading) {
+    heading.textContent = isEn
+      ? 'COLD CHECK TEMPLATE & COPY FROM SIMILAR BOARD'
+      : 'MẪU ĐO NGUỘI & COPY TỪ BO TƯƠNG TỰ';
+  }
+  const searchInp = document.getElementById('cc-copy-search');
+  if (searchInp) {
+    searchInp.placeholder = isEn
+      ? 'Search board code, brand, part, case ID (e.g. ETC630040, Yaskawa)...'
+      : 'Tìm mã bo, hãng, linh kiện, mã ca (VD: ETC630040, Yaskawa)...';
+  }
+  document.querySelectorAll('#cold-check-copy-modal .cc-mode-pill').forEach((btn) => {
+    const m = btn.getAttribute('data-cc-mode');
+    btn.classList.toggle('active', m === _ccCopyPickerState.mergeMode);
+    if (m === 'merge') btn.textContent = isEn ? 'Merge (keep measured)' : 'Gộp (giữ dòng đã đo)';
+    else if (m === 'append') btn.textContent = isEn ? 'Append to end' : 'Chèn thêm cuối';
+    else if (m === 'replace') btn.textContent = isEn ? 'Replace all' : 'Thay thế toàn bộ';
+  });
+}
+
+async function openColdCheckTemplatePicker(targetMode = 'inline', caseId = null) {
+  if (targetMode === 'inline' && state.repairInlineEdit) {
+    await commitActiveRepairInlineEdit();
+  }
+  _ccCopyPickerState.targetMode = targetMode === 'modal' ? 'modal' : 'inline';
+  _ccCopyPickerState.targetCaseId = caseId || null;
+  _ccCopyPickerState.searchQuery = '';
+  _ccCopyPickerState.checkedByCase = {};
+  _ccCopyPickerState.lastClickedIdx = null;
+  _ccCopyPickerState.mergeMode = 'merge';
+
+  const searchInp = document.getElementById('cc-copy-search');
+  if (searchInp) searchInp.value = '';
+  _syncColdCheckCopyModalChromeLocale();
+
+  const candidates = _getCandidateColdCheckSourceCases();
+  _ccCopyPickerState.selectedSrcId = candidates.length ? candidates[0].rc.id : null;
+  _renderColdCheckCopyPickerLists(candidates);
+
+  const modal = document.getElementById('cold-check-copy-modal');
+  if (modal) modal.classList.remove('hidden');
+  setTimeout(() => {
+    document.getElementById('cc-copy-search')?.focus();
+  }, 20);
+}
+
+function onColdCheckCopySearchInput() {
+  const searchInp = document.getElementById('cc-copy-search');
+  _ccCopyPickerState.searchQuery = String(searchInp?.value || '');
+  const candidates = _getCandidateColdCheckSourceCases();
+  if (!candidates.some((x) => x.rc.id === _ccCopyPickerState.selectedSrcId)) {
+    _ccCopyPickerState.selectedSrcId = candidates.length ? candidates[0].rc.id : null;
+    _ccCopyPickerState.lastClickedIdx = null;
+  }
+  _renderColdCheckCopyPickerLists(candidates);
+}
+
+function selectColdCheckCopySourceCase(srcCaseId) {
+  _ccCopyPickerState.selectedSrcId = srcCaseId;
+  _ccCopyPickerState.lastClickedIdx = null;
+  _renderColdCheckCopyPickerLists(_getCandidateColdCheckSourceCases());
+}
+
+function setColdCheckCopyMode(mode) {
+  if (!['merge', 'append', 'replace'].includes(mode)) return;
+  _ccCopyPickerState.mergeMode = mode;
+  document.querySelectorAll('#cold-check-copy-modal .cc-mode-pill').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-cc-mode') === mode);
+  });
+}
+
+function _renderColdCheckCopyPickerLists(candidatesList = null) {
+  const isEn = _repairIsEnLang();
+  const candidates = candidatesList || _getCandidateColdCheckSourceCases();
+  const caseListEl = document.getElementById('cc-copy-case-list');
+  const rowsHeadEl = document.getElementById('cc-copy-rows-head');
+  const rowListEl = document.getElementById('cc-copy-row-list');
+  const applyBtn = document.getElementById('cc-copy-apply-btn');
+  if (!caseListEl || !rowsHeadEl || !rowListEl) return;
+
+  if (!candidates.length) {
+    caseListEl.innerHTML = `<div class="cc-copy-empty">${isEn ? 'No matching repair cases with cold check rows.' : 'Không tìm thấy ca sửa chữa nào có dữ liệu đo nguội.'}</div>`;
+    rowsHeadEl.innerHTML = '';
+    rowListEl.innerHTML = `<div class="cc-copy-empty">${isEn ? 'Select another search keyword or use the 6-item basic template above.' : 'Hãy thử từ khóa khác hoặc bấm "Chèn nhanh 6 mục cơ bản" ở thanh phía trên.'}</div>`;
+    if (applyBtn) {
+      applyBtn.disabled = true;
+      applyBtn.textContent = isEn ? 'Apply to this board' : 'Đưa mẫu sang bo này';
+    }
+    return;
+  }
+
+  caseListEl.innerHTML = candidates.map(({ rc, rows, badge }) => {
+    const active = rc.id === _ccCopyPickerState.selectedSrcId;
+    const catTxt = typeof categoryLabel === 'function' ? categoryLabel(rc.device_category) : rc.device_category;
+    let simBadgeHtml = '';
+    if (badge === 'exact') {
+      simBadgeHtml = `<span class="cc-sim-badge is-exact">★ ${isEn ? 'Code Match' : 'Khớp mã'}</span>`;
+    } else if (badge === 'similar') {
+      simBadgeHtml = `<span class="cc-sim-badge is-similar">★ ${isEn ? 'Similar' : 'Tương tự'}</span>`;
+    }
+    return `
+      <button type="button" class="cc-src-item ${active ? 'active' : ''}" onclick="selectColdCheckCopySourceCase('${escapeHtml(rc.id)}')">
+        <div class="cc-src-top">
+          <span class="cc-src-id mono">${escapeHtml(rc.id)}</span>
+          <span class="cc-src-cat">${escapeHtml(catTxt)}</span>
+          ${simBadgeHtml}
+          <span class="cc-src-cnt mono">${rows.length} ${isEn ? 'items' : 'mục'}</span>
+        </div>
+        <div class="cc-src-model">${escapeHtml(rc.brand_model || rc.id)}</div>
+      </button>`;
+  }).join('');
+
+  _renderColdCheckCopyRightPane(candidates);
+}
+
+function _renderColdCheckCopyRightPane(candidatesList = null) {
+  const isEn = _repairIsEnLang();
+  const candidates = candidatesList || _getCandidateColdCheckSourceCases();
+  const rowsHeadEl = document.getElementById('cc-copy-rows-head');
+  const rowListEl = document.getElementById('cc-copy-row-list');
+  const applyBtn = document.getElementById('cc-copy-apply-btn');
+  if (!rowsHeadEl || !rowListEl) return;
+
+  const selectedEntry = candidates.find((x) => x.rc.id === _ccCopyPickerState.selectedSrcId) || candidates[0];
+  if (!selectedEntry) return;
+  const { rc, rows } = selectedEntry;
+  const checkedSet = _ensureCheckedSetForSourceCase(rc.id, rows);
+  const savedScroll = rowListEl.scrollTop;
+
+  const actionRowCount = rows.filter((r) => _isRepairActionColdRow(r)).length;
+  const checkedCount = checkedSet.size;
+
+  rowsHeadEl.innerHTML = `
+    <div class="cc-copy-src-meta">
+      <div class="cc-copy-src-title"><span class="mono">${escapeHtml(rc.id)}</span> · ${escapeHtml(rc.brand_model || '')}</div>
+      <div class="cc-copy-src-sub">
+        ${isEn ? `Selected <b>${checkedCount}</b> / ${rows.length} items (old values will show faded as reference)` : `Đã chọn <b>${checkedCount}</b> / ${rows.length} hạng mục (kết quả đo cũ sẽ hiện mờ để tham khảo)`}
+      </div>
+    </div>
+    <div class="cc-copy-row-tools">
+      ${actionRowCount > 0 ? `<button type="button" class="btn btn-sm cc-filter-act-btn" onclick="filterColdCheckCopyInspectionOnly()" title="${isEn ? 'Uncheck troubleshooting/power-on action steps from previous repair' : 'Bỏ chọn nhanh các dòng thao tác sửa pan / cấp nguồn test nóng của ca cũ'}">${isEn ? `Skip repair steps (${actionRowCount})` : `Bỏ bước sửa/cấp nguồn (${actionRowCount})`}</button>` : ''}
+      <button type="button" class="btn btn-sm" onclick="toggleAllColdCheckCopyRows(true)">${isEn ? 'Select all' : 'Chọn hết'}</button>
+      <button type="button" class="btn btn-sm" onclick="toggleAllColdCheckCopyRows(false)">${isEn ? 'Clear' : 'Bỏ hết'}</button>
+    </div>`;
+
+  rowListEl.innerHTML = rows.map((r, idx) => {
+    const isChecked = checkedSet.has(idx);
+    const isCap = _isCapRowJS(r);
+    const isActionStep = _isRepairActionColdRow(r);
+    const st = String(r.status || 'none').toLowerCase();
+    const stDot = st === 'ok' ? '🟢' : (st === 'suspect' ? '🟡' : (st === 'fault' ? '🔴' : ''));
+    let previewHtml = '';
+
+    if (isCap) {
+      const caps = _getCapsForRow(r);
+      if (caps.length) {
+        const capSpecs = caps.map((cp) => {
+          const sp = String(cp.spec || '').trim() || (isEn ? 'Cap' : 'Tụ');
+          const meas = [];
+          if (cp.cap_val) meas.push(`${cp.cap_val}${cp.cap_unit || 'µF'}`);
+          if (cp.esr_val) meas.push(`ESR ${cp.esr_val}Ω`);
+          return meas.length ? `${escapeHtml(sp)} <span class="cc-pick-cap-meas">(${escapeHtml(meas.join(', '))})</span>` : escapeHtml(sp);
+        }).join(' · ');
+        previewHtml = `<div class="cc-pick-preview"><span class="cc-pick-cap-badge">${caps.length} ${isEn ? 'caps' : 'hàng tụ'}</span> ${capSpecs}</div>`;
+      }
+    } else {
+      const rawRes = String(r.result || r.ref_result || '').trim();
+      if (rawRes) {
+        const oneLine = rawRes.replace(/\s*\n+\s*/g, ' · ');
+        previewHtml = `<div class="cc-pick-preview">${escapeHtml(oneLine)}</div>`;
+      }
+    }
+
+    return `
+      <div class="cc-pick-row ${isChecked ? 'is-checked' : ''} ${isActionStep ? 'is-action-step' : ''}"
+           onclick="toggleColdCheckCopyRow(${idx}, event)">
+        <input type="checkbox" class="cc-pick-cb" tabindex="-1" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); toggleColdCheckCopyRow(${idx}, event)" />
+        <span class="cc-pick-idx mono">${idx + 1}.</span>
+        <div class="cc-pick-main">
+          <div class="cc-pick-item">
+            <span>${escapeHtml(r.item || (isEn ? '(Untitled)' : '(Chưa đặt tên)'))}</span>
+            ${isActionStep ? `<span class="cc-pick-step-tag">${isEn ? 'Repair/Hot step' : 'Bước sửa/Test'}</span>` : ''}
+          </div>
+          ${previewHtml}
+        </div>
+        ${stDot ? `<span class="cc-pick-st" title="${escapeHtml(st.toUpperCase())}">${stDot}</span>` : ''}
+      </div>`;
+  }).join('');
+
+  rowListEl.scrollTop = savedScroll;
+
+  if (applyBtn) {
+    applyBtn.disabled = checkedCount === 0;
+    applyBtn.textContent = isEn
+      ? `Copy ${checkedCount} item${checkedCount === 1 ? '' : 's'} to board`
+      : `Đưa ${checkedCount} mục sang bo này`;
+  }
+}
+
+function toggleColdCheckCopyRow(rowIdx, event) {
+  const srcId = _ccCopyPickerState.selectedSrcId;
+  if (!srcId) return;
+  const srcCase = _getRepairCaseById(srcId);
+  if (!srcCase) return;
+  const rows = _resolveColdCheckRowsForCase(srcCase);
+  const checkedSet = _ensureCheckedSetForSourceCase(srcId, rows);
+  const shouldCheck = !checkedSet.has(rowIdx);
+
+  if (event && event.shiftKey && typeof _ccCopyPickerState.lastClickedIdx === 'number') {
+    const start = Math.min(_ccCopyPickerState.lastClickedIdx, rowIdx);
+    const end = Math.max(_ccCopyPickerState.lastClickedIdx, rowIdx);
+    for (let i = start; i <= end; i += 1) {
+      if (shouldCheck) checkedSet.add(i);
+      else checkedSet.delete(i);
+    }
+  } else {
+    if (shouldCheck) checkedSet.add(rowIdx);
+    else checkedSet.delete(rowIdx);
+  }
+  _ccCopyPickerState.lastClickedIdx = rowIdx;
+  _renderColdCheckCopyRightPane();
+}
+
+function toggleAllColdCheckCopyRows(checked) {
+  const srcId = _ccCopyPickerState.selectedSrcId;
+  if (!srcId) return;
+  const srcCase = _getRepairCaseById(srcId);
+  if (!srcCase) return;
+  const rows = _resolveColdCheckRowsForCase(srcCase);
+  const nextSet = new Set();
+  if (checked) {
+    rows.forEach((_, idx) => nextSet.add(idx));
+  }
+  _ccCopyPickerState.checkedByCase[srcId] = nextSet;
+  _ccCopyPickerState.lastClickedIdx = null;
+  _renderColdCheckCopyRightPane();
+}
+
+function filterColdCheckCopyInspectionOnly() {
+  const srcId = _ccCopyPickerState.selectedSrcId;
+  if (!srcId) return;
+  const srcCase = _getRepairCaseById(srcId);
+  if (!srcCase) return;
+  const rows = _resolveColdCheckRowsForCase(srcCase);
+  const nextSet = new Set();
+  let skipped = 0;
+  rows.forEach((r, idx) => {
+    if (_isRepairActionColdRow(r)) skipped += 1;
+    else nextSet.add(idx);
+  });
+  _ccCopyPickerState.checkedByCase[srcId] = nextSet;
+  _ccCopyPickerState.lastClickedIdx = null;
+  _renderColdCheckCopyRightPane();
+  const isEn = _repairIsEnLang();
+  showToast(
+    isEn
+      ? `Unchecked ${skipped} repair/hot-test action row(s)`
+      : `Đã bỏ chọn ${skipped} dòng thao tác sửa / cấp nguồn test`,
+    'info'
+  );
+}
+
+async function applyStandardColdCheckFromPicker() {
+  const mode = _ccCopyPickerState.targetMode;
+  const cid = _ccCopyPickerState.targetCaseId;
+  closeColdCheckCopyModal();
+  if (mode === 'modal') {
+    if (typeof insertColdCheckTemplateToModal === 'function') {
+      insertColdCheckTemplateToModal();
+    }
+    return;
+  }
+  if (cid) {
+    await insertColdCheckTemplateInline(cid);
+  }
+}
+
+function _buildCleanCopiedColdCheckRow(srcRow) {
+  const item = String(srcRow?.item || '').trim();
+  const isCap = _isCapRowJS(srcRow);
+  if (isCap) {
+    const srcCaps = _getCapsForRow(srcRow);
+    const cleanCaps = srcCaps.map((cp, ci) => {
+      const refCapVal = String(cp.cap_val || cp.ref_cap_val || '').trim();
+      const refEsrVal = String(cp.esr_val || cp.ref_esr_val || '').trim();
+      const refNote = String(cp.note || cp.ref_note || '').trim();
+      const capObj = {
+        id: `cap-${ci + 1}`,
+        spec: String(cp.spec || '').trim(),
+        cap_val: '',
+        cap_unit: window.MRLCoreStore?.normalizeCapUnit
+          ? window.MRLCoreStore.normalizeCapUnit(cp.cap_unit || 'µF')
+          : (cp.cap_unit || 'µF'),
+        esr_val: '',
+        note: '',
+      };
+      if (refCapVal) capObj.ref_cap_val = refCapVal;
+      if (refEsrVal) capObj.ref_esr_val = refEsrVal;
+      if (refNote) capObj.ref_note = refNote;
+      return capObj;
+    });
+    const rowObj = {
+      id: '',
+      item,
+      result: _serializeCapsJS(cleanCaps),
+      status: 'none',
+      caps: cleanCaps,
+    };
+    if (!cleanCaps.length) {
+      const fallbackRef = String(srcRow?.result || srcRow?.ref_result || '').trim();
+      if (fallbackRef) rowObj.ref_result = fallbackRef;
+    }
+    return rowObj;
+  }
+
+  const refResult = String(srcRow?.result || srcRow?.ref_result || '').trim();
+  const rowObj = {
+    id: '',
+    item,
+    result: '',
+    status: 'none',
+  };
+  if (refResult) rowObj.ref_result = refResult;
+  return rowObj;
+}
+
+function _isColdRowAlreadyMeasured(r) {
+  if (!r) return false;
+  const st = String(r.status || 'none').toLowerCase();
+  if (st !== 'none') return true;
+  if (_isCapRowJS(r)) {
+    const caps = _getCapsForRow(r);
+    return caps.some((cp) => String(cp.cap_val || '').trim() || String(cp.esr_val || '').trim() || String(cp.note || '').trim());
+  }
+  return Boolean(String(r.result || '').trim());
+}
+
+function _combineColdRowsWithMode(curRows, copiedRows, mode) {
+  if (mode === 'replace') {
+    return copiedRows.map((r, i) => _preserveColdRowForPayload(r, i));
+  }
+
+  const baseRows = mode === 'merge'
+    ? (curRows || []).filter((r) => _isColdRowAlreadyMeasured(r)).map((r) => ({
+        ...r,
+        ...(Array.isArray(r.caps) ? { caps: _cloneCapItemsJS(r.caps) } : {}),
+      }))
+    : (curRows || []).map((r) => ({
+        ...r,
+        ...(Array.isArray(r.caps) ? { caps: _cloneCapItemsJS(r.caps) } : {}),
+      }));
+
+  const byItemKey = new Map();
+  baseRows.forEach((r, idx) => {
+    const k = String(r.item || '').trim().toLowerCase();
+    if (k && !byItemKey.has(k)) byItemKey.set(k, idx);
+  });
+
+  const appended = [];
+  copiedRows.forEach((cr) => {
+    const k = String(cr.item || '').trim().toLowerCase();
+    if (k && byItemKey.has(k)) {
+      const existRow = baseRows[byItemKey.get(k)];
+      if (existRow && !existRow.ref_result && cr.ref_result) {
+        existRow.ref_result = cr.ref_result;
+      }
+      return;
+    }
+    if (k) byItemKey.set(k, -1);
+    appended.push(cr);
+  });
+
+  return [...baseRows, ...appended].map((r, i) => _preserveColdRowForPayload(r, i));
+}
+
+async function applyColdCheckCopyFromPicker() {
+  const isEn = _repairIsEnLang();
+  const srcId = _ccCopyPickerState.selectedSrcId;
+  if (!srcId) return;
+  const srcCase = _getRepairCaseById(srcId);
+  if (!srcCase) return;
+  const srcRows = _resolveColdCheckRowsForCase(srcCase);
+  const checkedSet = _ensureCheckedSetForSourceCase(srcId, srcRows);
+  const selectedRows = srcRows.filter((_, idx) => checkedSet.has(idx));
+  if (!selectedRows.length) {
+    showToast(isEn ? 'Please select at least 1 row to copy' : 'Vui lòng chọn ít nhất 1 hạng mục để đưa sang', 'info');
+    return;
+  }
+
+  const copiedRows = selectedRows.map((r) => _buildCleanCopiedColdCheckRow(r));
+  const mode = _ccCopyPickerState.mergeMode || 'merge';
+
+  if (_ccCopyPickerState.targetMode === 'modal') {
+    const curModalRows = typeof collectModalColdCheckRows === 'function' ? collectModalColdCheckRows() : [];
+    if (mode === 'replace' && curModalRows.some((r) => _isColdRowAlreadyMeasured(r))) {
+      const ok = window.confirm(
+        isEn
+          ? 'Replace all current cold check rows (including already entered results)?'
+          : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã nhập kết quả)?'
+      );
+      if (!ok) return;
+    }
+    const finalRows = _combineColdRowsWithMode(curModalRows, copiedRows, mode);
+    const coldContainer = document.getElementById('rep-form-cold-container');
+    if (coldContainer && typeof addModalColdCheckRow === 'function') {
+      coldContainer.innerHTML = '';
+      finalRows.forEach((r) => addModalColdCheckRow(r));
+    }
+    closeColdCheckCopyModal();
+    showToast(
+      isEn
+        ? `Copied ${copiedRows.length} cold check item(s) from ${srcId}`
+        : `Đã đưa ${copiedRows.length} hạng mục mẫu đo nguội từ ${srcId} vào form`,
+      'success'
+    );
+    return;
+  }
+
+  const targetId = _ccCopyPickerState.targetCaseId;
+  const targetCase = _getRepairCaseById(targetId);
+  if (!targetCase) return;
+
+  const curRows = _resolveColdCheckRowsForCase(targetCase);
+  if (mode === 'replace' && curRows.some((r) => _isColdRowAlreadyMeasured(r))) {
+    const ok = window.confirm(
+      isEn
+        ? 'Replace all current cold check rows (including already measured rows)?'
+        : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã đo)?'
+    );
+    if (!ok) return;
+  }
+
+  const pane = document.getElementById('repair-detail');
+  const savedScroll = pane ? pane.scrollTop : 0;
+  const rollback = _cloneRepairBackup(targetCase);
+  const nextRows = _combineColdRowsWithMode(curRows, copiedRows, mode);
+
+  if (state.repairDraftColdRows && state.repairDraftColdRows[targetId]) {
+    delete state.repairDraftColdRows[targetId];
+  }
+  targetCase.cold_check_json = nextRows;
+  targetCase.cold_check_raw = _serializeColdCheckRowsJS(nextRows);
+
+  const coldHost = document.querySelector('#repair-detail .rep-cold-host');
+  if (coldHost) coldHost.innerHTML = renderRepairColdCheckBlockHtml(targetCase, true);
+  if (pane) pane.scrollTop = savedScroll;
+
+  closeColdCheckCopyModal();
+  await patchRepairCaseInline(targetId, { cold_check_json: nextRows }, 'cold', { rollback });
+  showToast(
+    isEn
+      ? `Copied ${copiedRows.length} cold check item(s) from ${srcId}`
+      : `Đã đưa ${copiedRows.length} hạng mục mẫu đo nguội từ ${srcId} sang ${targetId}`,
+    'success'
+  );
 }
 
 async function cycleColdCheckStatusInline(caseId, rowIdx, event) {
@@ -1290,16 +1977,23 @@ function _readCapGridFromDom(rowIdx) {
     const capUnit = String(unitBtn?.dataset?.capUnit || unitBtn?.textContent || 'µF').trim() || 'µF';
     const esrVal = String(el.querySelector('.cc-cap-esr')?.value || '').trim();
     const note = String(el.querySelector('.cc-cap-note')?.value || '').trim();
+    const refCapVal = String(el.dataset.refCapVal || '').trim();
+    const refEsrVal = String(el.dataset.refEsrVal || '').trim();
+    const refNote = String(el.dataset.refNote || '').trim();
     const rawId = String(el.dataset.capId || '').trim();
-    if (!spec && !capVal && !esrVal && !note) return;
-    rows.push({
+    if (!spec && !capVal && !esrVal && !note && !refCapVal && !refEsrVal && !refNote) return;
+    const capItem = {
       id: rawId || `cap-${rows.length + 1}`,
       spec,
       cap_val: capVal,
       cap_unit: window.MRLCoreStore?.normalizeCapUnit ? window.MRLCoreStore.normalizeCapUnit(capUnit) : capUnit,
       esr_val: esrVal,
       note,
-    });
+    };
+    if (refCapVal) capItem.ref_cap_val = refCapVal;
+    if (refEsrVal) capItem.ref_esr_val = refEsrVal;
+    if (refNote) capItem.ref_note = refNote;
+    rows.push(capItem);
   });
   return rows.map((r, i) => ({ ...r, id: `cap-${i + 1}` }));
 }

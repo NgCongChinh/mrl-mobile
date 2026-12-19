@@ -8,6 +8,8 @@
   const OVERLAYS = {
     'crossref-overlay': 'crossref-title',
     'repair-modal': 'repair-modal-title',
+    'cold-check-copy-modal': 'cold-check-copy-title',
+    'eng-strict-coach-modal': 'eng-strict-coach-title',
     'knowledge-modal': 'knowledge-modal-title',
     'plc-modal': 'plc-modal-title',
     'network-modal': 'network-modal-title',

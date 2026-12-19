@@ -15,9 +15,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./static/icons/icon-nc-192.png" />
   <link rel="stylesheet" href="./static/fonts.css?v=1" />
   <script>try{if(localStorage.getItem("mrl-theme")==="light"){document.documentElement.dataset.theme="light";var mc=document.querySelector('meta[name="theme-color"]');if(mc)mc.setAttribute("content","#FFFFFF");}if(localStorage.getItem("mrl-en-mode")!=="0")document.documentElement.classList.add("en-mode-on");if(localStorage.getItem("mrl-app-lang")==="en")document.documentElement.dataset.lang="en";}catch(e){}</script>
-  <link rel="stylesheet" href="./static/styles.css?v=49" />
-  <link rel="stylesheet" href="./static/mobile.css?v=25" />
-  <meta name="mrl-build" content="20261209070932" />
+  <link rel="stylesheet" href="./static/styles.css?v=52" />
+  <link rel="stylesheet" href="./static/mobile.css?v=29" />
+  <meta name="mrl-build" content="20261219025745" />
 </head>
 <body spellcheck="false">
 <input type="file" id="excel-import-input" accept=".xlsx,.xlsm" class="hidden" />
@@ -32,11 +32,11 @@
       <span id="portal-brand-sub" class="portal-subtag">WORKBENCH · 134 MỤC</span>
     </div>
     <div class="portal-top-right">
-      <button type="button" id="portal-streak-badge" class="streak-pill" onclick="enterWorkspace('english', 'en-quiz')" title="Chuỗi ngày học &amp; Mục tiêu Tiếng Anh hôm nay">
+      <button type="button" id="portal-streak-badge" class="streak-pill hidden" onclick="onGlobalStreakBadgeClick(event)" title="Tiến độ Tiếng Anh hôm nay">
         <span class="streak-flame">🔥</span>
-        <span class="streak-days" data-streak-days>0 ngày liên tiếp</span>
+        <span class="streak-days" data-streak-days>0 ngày</span>
         <span class="streak-sep">·</span>
-        <span class="streak-goal" data-streak-goal>Hôm nay: 0/15 thẻ</span>
+        <span class="streak-goal" data-streak-goal>Hôm nay: 0/1 Ngày</span>
         <span class="streak-mini-bar"><i data-streak-bar style="width:0%"></i></span>
       </button>
       <span id="portal-global-meta" class="mono portal-meta-txt hidden">134 MỤC</span>
@@ -121,11 +121,11 @@
       </div>
       <div id="editor-tabs-list" class="editor-tabs-list"></div>
       <div class="tabstrip-actions">
-        <button type="button" id="workspace-streak-badge" class="streak-pill compact" onclick="enterWorkspace('english', 'en-quiz')" title="Chuỗi ngày học &amp; Mục tiêu Tiếng Anh hôm nay">
+        <button type="button" id="workspace-streak-badge" class="streak-pill compact hidden" onclick="onGlobalStreakBadgeClick(event)" title="Tiến độ Tiếng Anh hôm nay &amp; Cài giờ nhắc">
           <span class="streak-flame">🔥</span>
           <span class="streak-days" data-streak-days>0 ngày</span>
           <span class="streak-sep">·</span>
-          <span class="streak-goal" data-streak-goal>0/15</span>
+          <span class="streak-goal" data-streak-goal>0/1 Ngày</span>
           <span class="streak-mini-bar"><i data-streak-bar style="width:0%"></i></span>
         </button>
         <button type="button" id="btn-clear-tabs" class="btn btn-sm hidden" onclick="closeAllEditorTabs(event)" title="Đóng các tab không dùng">× Đóng bớt</button>
@@ -531,7 +531,7 @@
         <div class="lbl-row">
           <label id="rep-form-cold-lbl" class="lbl">Tiếp nhận &amp; Đo nguội ban đầu (tùy chọn)</label>
           <div class="rep-modal-cc-acts">
-            <button type="button" class="btn btn-sm rep-tpl-btn" onclick="insertColdCheckTemplateToModal()">⚡ Chèn mẫu đo nguội</button>
+            <button type="button" class="btn btn-sm rep-tpl-btn" onclick="openColdCheckTemplatePicker('modal')">⚡ Mẫu đo nguội / Copy bo cũ</button>
             <button type="button" class="btn btn-sm cc-add-btn" onclick="addModalColdCheckRow(undefined, 'item')">+ Thêm dòng</button>
           </div>
         </div>
@@ -1417,21 +1417,89 @@
   </div>
 </div>
 
-<script src="./static/js/core_store.js?v=15"></script>
-<script src="./static/js/01-core.js?v=22"></script>
-<script src="./static/js/02-boot.js?v=21"></script>
-<script src="./static/js/03-views.js?v=16"></script>
+<!-- ================= MODAL: COPY MẪU ĐO NGUỘI TỪ CA ĐÃ SỬA ================= -->
+<div id="cold-check-copy-modal" class="overlay center hidden" onclick="if(event.target===this) closeColdCheckCopyModal()">
+  <div class="modal cc-copy-modal">
+    <div class="ov-head">
+      <div id="cold-check-copy-title" class="ov-title">
+        <small>01 // MRL · TIẾP NHẬN &amp; ĐO NGUỘI</small>
+        <span id="cc-copy-heading">MẪU ĐO NGUỘI &amp; COPY TỪ BO TƯƠNG TỰ</span>
+      </div>
+      <button type="button" class="ov-x" onclick="closeColdCheckCopyModal()">×</button>
+    </div>
+
+    <div class="ov-body cc-copy-body">
+      <div class="cc-copy-std-bar">
+        <div class="cc-copy-std-info">
+          <span class="cc-copy-std-badge">MẪU CƠ BẢN</span>
+          <span class="cc-copy-std-desc">Ngoại quan · Cầu chì · Chỉnh lưu / DC Bus · Tụ lọc / ESR · IGBT / MOSFET · Driver / Opto</span>
+        </div>
+        <button type="button" class="btn btn-sm rep-tpl-btn" onclick="applyStandardColdCheckFromPicker()">⚡ Chèn nhanh 6 mục cơ bản</button>
+      </div>
+
+      <div class="cc-copy-grid">
+        <div class="cc-copy-left">
+          <div class="cc-copy-search-wrap">
+            <input id="cc-copy-search" class="inp" type="search" autocomplete="off" spellcheck="false"
+                   placeholder="Tìm mã bo, hãng, linh kiện, mã ca (VD: ETC630040, Yaskawa)..."
+                   oninput="onColdCheckCopySearchInput()" />
+          </div>
+          <div id="cc-copy-case-list" class="cc-copy-case-list" data-no-i18n="1"></div>
+        </div>
+
+        <div class="cc-copy-right">
+          <div id="cc-copy-rows-head" class="cc-copy-rows-head" data-no-i18n="1"></div>
+          <div id="cc-copy-row-list" class="cc-copy-row-list" data-no-i18n="1"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cc-copy-foot">
+      <div class="cc-copy-mode-wrap">
+        <span class="cc-copy-mode-lbl">Chế độ đưa vào:</span>
+        <div class="cc-copy-modes" role="radiogroup" aria-label="Chế độ đưa mẫu đo nguội">
+          <button type="button" class="cc-mode-pill active" data-cc-mode="merge" onclick="setColdCheckCopyMode('merge')" title="Giữ lại các dòng đã có kết quả đo trên bo mới, tự động xóa dòng trống chưa đo và gộp mẫu mới vào">Gộp (giữ dòng đã đo)</button>
+          <button type="button" class="cc-mode-pill" data-cc-mode="append" onclick="setColdCheckCopyMode('append')" title="Giữ nguyên toàn bộ bảng hiện tại và chèn nối tiếp các mục mới vào cuối">Chèn thêm cuối</button>
+          <button type="button" class="cc-mode-pill" data-cc-mode="replace" onclick="setColdCheckCopyMode('replace')" title="Xóa bảng đo nguội hiện tại của bo mới và thay hoàn toàn bằng các dòng đã chọn">Thay thế toàn bộ</button>
+        </div>
+      </div>
+      <div class="cc-copy-foot-acts">
+        <button type="button" class="btn" onclick="closeColdCheckCopyModal()">Hủy</button>
+        <button type="button" id="cc-copy-apply-btn" class="btn btn-primary" onclick="applyColdCheckCopyFromPicker()">Đưa mẫu sang bo này</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: CÀI ĐẶT GIỜ NHẮC TIẾNG ANH BUỔI TỐI ================= -->
+<div id="eng-strict-coach-modal" class="overlay center hidden" onclick="onStrictCoachBackdropClick(event)">
+  <div class="modal eng-coach-modal" data-no-i18n="1">
+    <div class="ov-head eng-coach-ov-head">
+      <div id="eng-strict-coach-title" class="ov-title">
+        <small id="eng-coach-kicker">04 // ENG · HẸN GIỜ ÔN TẬP</small>
+        <span id="eng-coach-heading">Nhắc học Tiếng Anh buổi tối</span>
+      </div>
+      <button type="button" id="eng-coach-close-x" class="ov-x" onclick="closeStrictCoachModal()">×</button>
+    </div>
+    <div id="eng-strict-coach-body" class="ov-body eng-coach-body"></div>
+  </div>
+</div>
+
+<script src="./static/js/core_store.js?v=16"></script>
+<script src="./static/js/01-core.js?v=23"></script>
+<script src="./static/js/02-boot.js?v=23"></script>
+<script src="./static/js/03-views.js?v=17"></script>
 <script src="./static/js/04-media.js?v=14"></script>
 <script src="./static/js/05-split.js?v=10"></script>
 <script src="./static/js/06-reference.js?v=13"></script>
-<script src="./static/js/07-flashcards.js?v=17"></script>
-<script src="./static/js/08-data.js?v=19"></script>
+<script src="./static/js/07-flashcards.js?v=19"></script>
+<script src="./static/js/08-data.js?v=22"></script>
 <script src="./static/js/tts-service.js?v=1"></script>
-<script src="./static/js/09-english.js?v=24"></script>
-<script src="./static/js/10-english-hub.js?v=19"></script>
-<script src="./static/js/11-english-reflex.js?v=3"></script>
-<script src="./static/a11y.js?v=8"></script>
+<script src="./static/js/09-english.js?v=25"></script>
+<script src="./static/js/10-english-hub.js?v=20"></script>
+<script src="./static/js/11-english-reflex.js?v=5"></script>
+<script src="./static/a11y.js?v=10"></script>
 <script src="./static/ui.js?v=11"></script>
-<script src="./static/js/mobile_shell.js?v=14"></script>
+<script src="./static/js/mobile_shell.js?v=15"></script>
 </body>
 </html>

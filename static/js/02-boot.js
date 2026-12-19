@@ -62,6 +62,7 @@ function applyBootstrapData(data, preserveSelection = true) {
   populateKnowledgeCategorySelect();
   syncFlashcardFilterOptions();
   renderAllViews();
+  if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
   if (state.appLang === 'en' && typeof applyFullAppLocalization === 'function') applyFullAppLocalization();
 }
 
@@ -146,35 +147,60 @@ function computeClientSrsCounts(cards) {
 }
 
 function renderStreakBadges() {
-  const st = state.englishStreak || { current_streak: 0, longest_streak: 0, daily_goal: 15, today_done: 0, goal_reached: false };
-  const days = Number(st.current_streak || 0);
-  const done = Number(st.today_done || 0);
-  const goal = Number(st.daily_goal || 15);
-  const pct = Math.min(100, Math.round((done * 100) / Math.max(1, goal)));
-  const reached = done >= goal;
-  const isEn = state.appLang === 'en';
-
   const portalBadge = document.getElementById('portal-streak-badge');
   if (portalBadge) {
-    portalBadge.classList.toggle('streak-goal-reached', reached);
-    const dEl = portalBadge.querySelector('[data-streak-days]');
-    const gEl = portalBadge.querySelector('[data-streak-goal]');
-    const bEl = portalBadge.querySelector('[data-streak-bar]');
-    if (dEl) dEl.textContent = isEn ? `${days}-day streak` : `${days} ngày liên tiếp`;
-    if (gEl) gEl.textContent = isEn ? `Today: ${done}/${goal} cards` : `Hôm nay: ${done}/${goal} thẻ`;
-    if (bEl) bEl.style.width = `${pct}%`;
+    portalBadge.classList.add('hidden');
   }
 
   const wsBadge = document.getElementById('workspace-streak-badge');
-  if (wsBadge) {
-    wsBadge.classList.toggle('streak-goal-reached', reached);
-    const dEl = wsBadge.querySelector('[data-streak-days]');
-    const gEl = wsBadge.querySelector('[data-streak-goal]');
-    const bEl = wsBadge.querySelector('[data-streak-bar]');
-    if (dEl) dEl.textContent = isEn ? `${days}d streak` : `${days} ngày`;
-    if (gEl) gEl.textContent = `${done}/${goal}`;
-    if (bEl) bEl.style.width = `${pct}%`;
+  if (!wsBadge) return;
+
+  // Chỉ hiển thị huy hiệu tiến độ Tiếng Anh khi đang ở bên trong phân hệ ENG
+  if (state.activeWorkspace !== 'english') {
+    wsBadge.classList.add('hidden');
+    wsBadge.classList.remove('is-strict-alert');
+    return;
   }
+
+  const st = state.englishStreak || { current_streak: 0, longest_streak: 0, daily_goal: 15, today_done: 0, goal_reached: false };
+  const streakDays = Number(st.current_streak || 0);
+  const isEn = state.appLang === 'en';
+  const coach = typeof getRoadmapCoachStatus === 'function' ? getRoadmapCoachStatus() : null;
+
+  let pct = 0;
+  let reached = false;
+  let wsLeftTxt = '';
+  let wsRightTxt = '';
+  let flameTxt = '🔥';
+
+  if (coach && coach.days.length > 0) {
+    const cleared = coach.clearedCountToday;
+    const dayGoal = coach.dailyDayGoal || 1;
+    pct = Math.min(100, Math.round((cleared * 100) / Math.max(1, dayGoal)));
+    reached = coach.dayGoalReached;
+    flameTxt = reached ? '✅' : '🔥';
+    wsLeftTxt = isEn ? `${streakDays}d` : `${streakDays} ngày`;
+    wsRightTxt = isEn ? `${cleared}/${dayGoal} Day` : `${cleared}/${dayGoal} Ngày`;
+  } else {
+    const done = Number(st.today_done || 0);
+    const goal = Number(st.daily_goal || 15);
+    pct = Math.min(100, Math.round((done * 100) / Math.max(1, goal)));
+    reached = done >= goal;
+    flameTxt = reached ? '✅' : '🔥';
+    wsLeftTxt = isEn ? `${streakDays}d` : `${streakDays} ngày`;
+    wsRightTxt = `${done}/${goal}`;
+  }
+
+  wsBadge.classList.remove('hidden', 'is-strict-alert');
+  wsBadge.classList.toggle('streak-goal-reached', reached);
+  const fEl = wsBadge.querySelector('.streak-flame');
+  const dEl = wsBadge.querySelector('[data-streak-days]');
+  const gEl = wsBadge.querySelector('[data-streak-goal]');
+  const bEl = wsBadge.querySelector('[data-streak-bar]');
+  if (fEl) fEl.textContent = flameTxt;
+  if (dEl) dEl.textContent = wsLeftTxt;
+  if (gEl) gEl.textContent = wsRightTxt;
+  if (bEl) bEl.style.width = `${pct}%`;
 }
 
 function computeWorkspaceStats() {
@@ -772,6 +798,7 @@ function openPortalScreen() {
   document.getElementById('portal-screen')?.classList.remove('hidden');
   document.getElementById('app-shell')?.classList.add('hidden');
   renderPortalScreen();
+  if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
 }
 
 function enterWorkspace(ws, tabName = null, opts = {}) {
@@ -851,6 +878,7 @@ function enterWorkspace(ws, tabName = null, opts = {}) {
 
   renderSidebarForWorkspace();
   syncFlashcardFilterOptions();
+  if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
 
   let switchOpts = { _fromEnterWorkspace: true, fromHistory: opts.fromHistory };
   if (targetTab === 'flashcards') {

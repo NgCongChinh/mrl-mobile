@@ -55,10 +55,14 @@ const state = {
   enRoadmap: {
     view: 'dashboard', // 'dashboard' | 'session' | 'day_list'
     sessionScope: 'day', // 'day' | 'due'
+    sessionScopeMode: 'day_all', // 'day_all' | 'day_due' | 'day_new' | 'all_due'
     sessionDayKey: '',
-    sessionStep: 'A', // 'A' | 'B' | 'C'
+    sessionStep: 'A', // 'Q' | 'A' | 'B' | 'C'
     cardIdx: 0,
     dueCardIds: [],
+    scopedCardIds: [],
+    quickQueueIds: [],
+    quickRetryMap: {},
     listDayKey: '',
     stepDone: false,
     weakCardIds: [],

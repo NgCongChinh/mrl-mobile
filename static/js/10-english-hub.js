@@ -101,6 +101,7 @@ function _applyEnglishCardsResponse(data) {
   }
   if (typeof syncEnUiState === 'function') syncEnUiState();
   if (typeof renderStreakBadges === 'function') renderStreakBadges();
+  if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
   if (typeof renderHeaderStats === 'function') renderHeaderStats();
 }
 

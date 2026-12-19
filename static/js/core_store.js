@@ -1976,9 +1976,16 @@
       const capUnit = normalizeCapUnit(c.cap_unit || 'µF');
       const esrVal = String(c.esr_val || '').trim();
       const note = String(c.note || '').trim();
-      if (!spec && !capVal && !esrVal && !note) continue;
+      const refCapVal = String(c.ref_cap_val || '').trim();
+      const refEsrVal = String(c.ref_esr_val || '').trim();
+      const refNote = String(c.ref_note || '').trim();
+      if (!spec && !capVal && !esrVal && !note && !refCapVal && !refEsrVal && !refNote) continue;
       const id = String(c.id || '').trim() || `cap-${out.length + 1}`;
-      out.push({ id, spec, cap_val: capVal, cap_unit: capUnit, esr_val: esrVal, note });
+      const capObj = { id, spec, cap_val: capVal, cap_unit: capUnit, esr_val: esrVal, note };
+      if (refCapVal) capObj.ref_cap_val = refCapVal;
+      if (refEsrVal) capObj.ref_esr_val = refEsrVal;
+      if (refNote) capObj.ref_note = refNote;
+      out.push(capObj);
     }
     return out;
   }
@@ -2099,6 +2106,7 @@
       if (!d || typeof d !== 'object') continue;
       const item = String(d.item || '').trim();
       let result = String(d.result || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+      const refResult = String(d.ref_result || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
       const hasRawCaps = Array.isArray(d.caps);
       let caps = hasRawCaps ? normalizeCapItems(d.caps) : null;
       const isCap = isCapacitorColdRow(item, caps);
@@ -2110,11 +2118,14 @@
         caps = parseCapacitorLines(result);
       }
 
-      if (!item && !result && !(caps && caps.length > 0)) continue;
+      if (!item && !result && !refResult && !(caps && caps.length > 0)) continue;
       let status = String(d.status || 'none').trim().toLowerCase();
       if (!_CC_VALID_STATUSES_JS.has(status)) status = 'none';
       const id = String(d.id || '').trim() || `cc-${out.length + 1}`;
       const rowObj = { id, item, result, status };
+      if (refResult) {
+        rowObj.ref_result = refResult;
+      }
       if (isCap || caps !== null) {
         rowObj.caps = caps || [];
       }

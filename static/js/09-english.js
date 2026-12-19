@@ -1396,6 +1396,7 @@ function applyFullAppLocalization() {
     'en-vocab-edit-modal',
     'en-ai-config-modal',
     'repair-modal',
+    'cold-check-copy-modal',
     'knowledge-modal',
     'plc-modal',
     'network-modal',

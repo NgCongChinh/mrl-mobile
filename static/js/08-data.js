@@ -88,21 +88,31 @@ function _modalColdStatusMeta(status) {
 
 function _modalRenderCapItemHtml(cap = {}, isEn = false) {
   const unit = window.MRLCoreStore?.normalizeCapUnit ? window.MRLCoreStore.normalizeCapUnit(cap.cap_unit || 'µF') : (cap.cap_unit || 'µF');
+  const refCapVal = String(cap.ref_cap_val || '').trim();
+  const refEsrVal = String(cap.ref_esr_val || '').trim();
+  const refNote = String(cap.ref_note || '').trim();
+  const valTitle = refCapVal ? `title="${escapeHtml((isEn ? 'Previous: ' : 'Mẫu cũ: ') + refCapVal + ' ' + unit)}"` : '';
+  const esrTitle = refEsrVal ? `title="${escapeHtml((isEn ? 'Previous: ESR ' : 'Mẫu cũ: ESR ') + refEsrVal + ' Ω')}"` : '';
+  const noteTitle = refNote ? `title="${escapeHtml((isEn ? 'Previous note: ' : 'Ghi chú cũ: ') + refNote)}"` : '';
+  const notePh = refNote ? ((isEn ? 'Prev: ' : 'Mẫu: ') + refNote) : (isEn ? 'note...' : 'ghi chú...');
   return `
-    <div class="rep-modal-cap-row" data-cap-id="${escapeHtml(cap.id || '')}">
+    <div class="rep-modal-cap-row" data-cap-id="${escapeHtml(cap.id || '')}"
+         data-ref-cap-val="${escapeHtml(refCapVal)}"
+         data-ref-esr-val="${escapeHtml(refEsrVal)}"
+         data-ref-note="${escapeHtml(refNote)}">
       <input type="text" class="inp cc-cap-spec modal-cap-spec" spellcheck="false" placeholder="${isEn ? 'e.g. 470µF/50V' : 'VD: 470µF/50V'}" value="${escapeHtml(cap.spec || '')}" />
       <div class="cc-cap-meas-col">
         <div class="cc-cap-val-group">
-          <input type="text" class="inp cc-cap-val modal-cap-val mono" spellcheck="false" placeholder="${isEn ? 'Meas' : 'Đo'}" value="${escapeHtml(cap.cap_val || '')}" />
+          <input type="text" class="inp cc-cap-val modal-cap-val mono ${refCapVal ? 'has-ref' : ''}" spellcheck="false" placeholder="${escapeHtml(refCapVal || (isEn ? 'Meas' : 'Đo'))}" ${valTitle} value="${escapeHtml(cap.cap_val || '')}" />
           <button type="button" class="cc-cap-unit-btn modal-cap-unit" tabindex="-1" data-cap-unit="${escapeHtml(unit)}" data-no-i18n="1" onclick="cycleModalCapUnit(this)">${escapeHtml(unit)}</button>
         </div>
         <span class="cc-cap-sep">|</span>
         <div class="cc-cap-esr-group">
           <span class="cc-cap-esr-lbl">ESR</span>
-          <input type="text" class="inp cc-cap-esr modal-cap-esr mono" spellcheck="false" placeholder="0.00" value="${escapeHtml(cap.esr_val || '')}" />
+          <input type="text" class="inp cc-cap-esr modal-cap-esr mono ${refEsrVal ? 'has-ref' : ''}" spellcheck="false" placeholder="${escapeHtml(refEsrVal || '0.00')}" ${esrTitle} value="${escapeHtml(cap.esr_val || '')}" />
           <span class="cc-cap-ohm">Ω</span>
         </div>
-        <input type="text" class="inp cc-cap-note modal-cap-note" spellcheck="false" placeholder="${isEn ? 'note...' : 'ghi chú...'}" value="${escapeHtml(cap.note || '')}" />
+        <input type="text" class="inp cc-cap-note modal-cap-note ${refNote ? 'has-ref' : ''}" spellcheck="false" placeholder="${escapeHtml(notePh)}" ${noteTitle} value="${escapeHtml(cap.note || '')}" />
         <button type="button" class="cc-cap-del-btn" tabindex="-1" onclick="this.closest('.rep-modal-cap-row').remove()" title="${isEn ? 'Remove cap' : 'Xóa tụ'}">×</button>
       </div>
     </div>`;
@@ -164,7 +174,14 @@ function addModalColdCheckRow(rowData = { id: '', item: '', result: '', status: 
     ? window.MRLCoreStore.isCapacitorColdRow(rowData?.item, rowData?.caps)
     : ((Array.isArray(rowData?.caps) && rowData.caps.length > 0) || /tụ|capacitor|\bcap\b|\besr\b/i.test(String(rowData?.item || '')));
 
-  let resHtml = `<textarea class="inp rep-cc-res-inp" rows="1" spellcheck="false" placeholder="${isEn ? 'Measurement / Result...' : 'Thông số đo / Kết quả...'}">${escapeHtml(rowData?.result || '')}</textarea>`;
+  const refResult = String(rowData?.ref_result || '').trim();
+  const resPh = refResult
+    ? ((isEn ? 'Prev: ' : 'Mẫu cũ: ') + refResult.replace(/\s*\n+\s*/g, ' · '))
+    : (isEn ? 'Measurement / Result...' : 'Thông số đo / Kết quả...');
+  const resTitle = refResult
+    ? `title="${escapeHtml((isEn ? 'Previous board: ' : 'Mẫu đo cũ: ') + refResult)}"`
+    : '';
+  let resHtml = `<textarea class="inp rep-cc-res-inp ${refResult ? 'has-ref' : ''}" rows="1" spellcheck="false" placeholder="${escapeHtml(resPh)}" ${resTitle}>${escapeHtml(rowData?.result || '')}</textarea>`;
   if (isCap) {
     const caps = Array.isArray(rowData?.caps)
       ? rowData.caps
@@ -180,6 +197,7 @@ function addModalColdCheckRow(rowData = { id: '', item: '', result: '', status: 
   row.className = `rep-modal-cc-row cc-st-${st} ${isCap ? 'has-caps' : ''}`;
   row.dataset.ccId = rowData?.id || '';
   row.dataset.ccStatus = st;
+  if (refResult) row.dataset.ccRefResult = refResult;
   row.innerHTML = `
     <input type="text" class="inp rep-cc-item-inp" spellcheck="false" placeholder="${isEn ? 'Component (e.g. Cap, Opto)...' : 'Thành phần (VD: Tụ lọc, Opto)...'}" value="${escapeHtml(rowData?.item || '')}" />
     ${resHtml}
@@ -220,6 +238,7 @@ function collectModalColdCheckRows() {
     const item = String(row.querySelector('.rep-cc-item-inp')?.value || '').trim();
     const status = row.dataset.ccStatus || 'none';
     const rawId = String(row.dataset.ccId || '').trim();
+    const refResult = String(row.dataset.ccRefResult || '').trim();
     const capWrap = row.querySelector('.rep-modal-cap-wrap');
     if (capWrap) {
       const caps = [];
@@ -229,29 +248,40 @@ function collectModalColdCheckRows() {
         const capUnit = String(cr.querySelector('.modal-cap-unit')?.dataset?.capUnit || 'µF').trim() || 'µF';
         const esrVal = String(cr.querySelector('.modal-cap-esr')?.value || '').trim();
         const note = String(cr.querySelector('.modal-cap-note')?.value || '').trim();
-        if (!spec && !capVal && !esrVal && !note) return;
-        caps.push({ id: `cap-${caps.length + 1}`, spec, cap_val: capVal, cap_unit: capUnit, esr_val: esrVal, note });
+        const refCapVal = String(cr.dataset.refCapVal || '').trim();
+        const refEsrVal = String(cr.dataset.refEsrVal || '').trim();
+        const refNote = String(cr.dataset.refNote || '').trim();
+        if (!spec && !capVal && !esrVal && !note && !refCapVal && !refEsrVal && !refNote) return;
+        const capObj = { id: `cap-${caps.length + 1}`, spec, cap_val: capVal, cap_unit: capUnit, esr_val: esrVal, note };
+        if (refCapVal) capObj.ref_cap_val = refCapVal;
+        if (refEsrVal) capObj.ref_esr_val = refEsrVal;
+        if (refNote) capObj.ref_note = refNote;
+        caps.push(capObj);
       });
       const result = window.MRLCoreStore?.serializeCapsToResult ? window.MRLCoreStore.serializeCapsToResult(caps) : '';
       if (!item && !caps.length) return;
-      rows.push({
+      const rowObj = {
         id: rawId || `cc-${rows.length + 1}`,
         item,
         result,
         caps,
         status: ['none', 'ok', 'suspect', 'fault'].includes(status) ? status : 'none',
-      });
+      };
+      if (refResult) rowObj.ref_result = refResult;
+      rows.push(rowObj);
       return;
     }
 
     const result = String(row.querySelector('.rep-cc-res-inp')?.value || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-    if (!item && !result) return;
-    rows.push({
+    if (!item && !result && !refResult) return;
+    const rowObj = {
       id: rawId || `cc-${rows.length + 1}`,
       item,
       result,
       status: ['none', 'ok', 'suspect', 'fault'].includes(status) ? status : 'none',
-    });
+    };
+    if (refResult) rowObj.ref_result = refResult;
+    rows.push(rowObj);
   });
   return rows;
 }

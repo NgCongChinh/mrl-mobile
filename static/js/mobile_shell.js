@@ -101,16 +101,10 @@
     }
 
     subEl.classList.remove('hidden');
-    const hasKey = Boolean(state.hasGeminiKey);
-    const aiTip = hasKey
-      ? `Gemini AI · Model: ${state.geminiModel || 'gemini-3.5-flash-lite'}`
-      : (isEn ? 'Gemini AI · Offline' : 'Gemini AI · Offline');
     subEl.innerHTML =
       `<div class="mob-sub-scroll">${pills.map((p) =>
         `<button type="button" class="mob-sub-pill ${p.on ? 'active' : ''}" onclick="${p.act}">${p.lbl}</button>`
-      ).join('')}</div>` +
-      `<div class="mob-subbar-ai-wrap"><button type="button" id="mob-subbar-ai-btn" class="mob-ai-pill ${hasKey ? 'is-on' : 'is-off'}" data-no-i18n="1" onclick="openAiConfigModal()" title="${escapeHtml(aiTip)}"><span class="ai-status-dot" aria-hidden="true"></span><span>AI</span></button></div>`;
-    if (typeof _syncAiKeyButtons === 'function') _syncAiKeyButtons();
+      ).join('')}</div>`;
   }
 
   window.mobileSubGo = function (ws, tab) {
@@ -550,12 +544,15 @@
       <div class="msync-card">
         <div class="msync-card-title">🤖 ${isEn ? 'AI, BILINGUAL STUDY & INTERFACE' : 'AI GEMINI, SONG NGỮ & GIAO DIỆN'}</div>
         <div class="mob-sync-grid-btns">
-          <button type="button" class="btn ${state.hasGeminiKey ? 'ai-global-btn is-on' : 'ai-global-btn is-off'}" onclick="openAiConfigModal()"><span class="ai-status-dot" aria-hidden="true"></span><span>AI: ${state.hasGeminiKey ? (isEn ? 'ON' : 'BẬT') : (isEn ? 'OFF' : 'TẮT')} (${escapeHtml(state.geminiModel || 'gemini-3.5-flash-lite')})</span></button>
-          <button type="button" class="btn" onclick="toggleMobileSyncLang()">🌐 ${state.appLang === 'en' ? 'Ngôn ngữ: EN → VI' : 'Ngôn ngữ: VI → EN'}</button>
+          <button type="button" class="btn mob-sync-btn-full ${state.hasGeminiKey ? 'ai-global-btn is-on' : 'ai-global-btn is-off'}" onclick="openAiConfigModal()">
+            <span class="ai-status-dot" aria-hidden="true"></span>
+            <span class="mob-sync-btn-txt">AI Gemini: ${state.hasGeminiKey ? (isEn ? 'ON' : 'BẬT') : (isEn ? 'OFF' : 'TẮT')} · ${escapeHtml(state.geminiModel || 'gemini-3.5-flash-lite')}</span>
+          </button>
           <button type="button" class="btn ${state.enMode ? 'split-on' : ''}" onclick="toggleEnMode()">🇬🇧 ${isEn ? (state.enMode ? 'EN Study: ON' : 'EN Study: OFF') : (state.enMode ? 'Song ngữ: BẬT' : 'Song ngữ: TẮT')}</button>
           <button type="button" class="btn" onclick="if(typeof openVocabModal==='function')openVocabModal()">⭐ ${isEn ? 'Vocab' : 'Sổ từ vựng'} (${(state.englishCards || []).length || (state.enVocabulary || []).length})</button>
+          <button type="button" class="btn" onclick="toggleMobileSyncLang()">🌐 ${state.appLang === 'en' ? 'Ngôn ngữ: EN → VI' : 'Ngôn ngữ: VI → EN'}</button>
           <button type="button" class="btn" onclick="document.querySelector('.theme-btn')?.click(); renderMobileSyncPanel();">◑ ${document.documentElement.dataset.theme === 'light' ? (isEn ? 'Dark Mode' : 'Chế độ tối') : (isEn ? 'Light Mode' : 'Chế độ sáng')}</button>
-          <button type="button" class="btn btn-indigo" onclick="MRLCoreStore.checkOtaUpdate()">🚀 OTA Update</button>
+          <button type="button" class="btn btn-indigo mob-sync-btn-full" onclick="MRLCoreStore.checkOtaUpdate()">🚀 ${isEn ? 'Check App Update (OTA)' : 'Kiểm tra cập nhật (OTA Update)'}</button>
         </div>
       </div>
 

@@ -1,10 +1,10 @@
 {
   "ok": true,
-  "built_at": "2026-12-09 14:09:32",
-  "build_stamp": "20261209070932",
+  "built_at": "2026-12-19 09:57:46",
+  "build_stamp": "20261219025745",
   "dist_dir": "C:\\Users\\Admin\\MULTIVERSE_2026\\MRL\\mobile_dist",
-  "files_count": 88,
-  "seed_records": 99,
-  "seed_cards": 77,
-  "seed_size_kb": 665.3
+  "files_count": 94,
+  "seed_records": 107,
+  "seed_cards": 113,
+  "seed_size_kb": 900.8
 }

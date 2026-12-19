@@ -266,8 +266,8 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 8px 0 10px;
+    gap: 8px;
+    padding: 0 12px;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -278,52 +278,9 @@
   .srs-compact-pills::-webkit-scrollbar {
     display: none;
   }
-  .mob-subbar-ai-wrap {
-    flex: none;
-    display: flex;
-    align-items: center;
-    height: 100%;
-    padding: 0 8px 0 6px;
-    border-left: 1px solid var(--line);
-    background: var(--panel);
-  }
-  .mob-ai-pill {
-    flex: none;
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 999px;
-    border: 1px solid var(--line-strong);
-    background: var(--bg);
-    color: var(--text-2);
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  .mob-ai-pill.is-on {
-    border-color: rgba(16, 185, 129, 0.55);
-    background: rgba(16, 185, 129, 0.14);
-    color: #34D399;
-  }
-  .mob-ai-pill.is-on .ai-status-dot {
-    background: #10B981;
-  }
-  .mob-ai-pill.is-off .ai-status-dot {
-    background: #EF4444;
-    opacity: 0.75;
-  }
-  html[data-theme="light"] .mob-ai-pill.is-on {
-    background: #ECFDF5;
-    border-color: #10B981;
-    color: #047857;
-  }
-  html[data-theme="light"] .mob-ai-pill.is-off {
-    background: #F8FAFC;
-    border-color: #CBD5E1;
-    color: #64748B;
+  .mob-subbar-ai-wrap,
+  #mob-detail-ai-btn {
+    display: none !important;
   }
   #mobile-subbar.hidden {
     display: none !important;
@@ -821,11 +778,24 @@
   body.mobile-sync-open #view-mobile-sync {
     display: block !important;
     flex: 1;
+    width: 100% !important;
+    max-width: 100% !important;
     height: 100%;
+    overflow-x: hidden !important;
     overflow-y: auto;
-    padding: 14px 12px 104px !important;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 12px 104px !important;
     box-sizing: border-box !important;
     background: var(--bg);
+  }
+  #view-mobile-sync .msync-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden;
+  }
+  #view-mobile-sync .msync-status-line {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .mob-sync-head {
     display: flex;
@@ -849,13 +819,33 @@
     font-size: 11px;
   }
   .mob-sync-grid-btns {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
-  .mob-sync-grid-btns .btn {
+  .mob-sync-grid-btns > .btn,
+  .mob-sync-grid-btns > label.btn {
     min-height: 44px;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 10px !important;
     justify-content: center;
+    box-sizing: border-box !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mob-sync-grid-btns > .mob-sync-btn-full {
+    grid-column: 1 / -1 !important;
+  }
+  .mob-sync-btn-txt {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Light Mode Contrast on Mobile Elements */
@@ -1031,22 +1021,8 @@
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  #view-en-quiz .toolbar .sec-title,
-  #view-en-quiz #en-quiz-type-pills:empty {
+  #view-en-quiz > .toolbar {
     display: none !important;
-  }
-  #view-en-quiz .toolbar {
-    padding: 6px 10px;
-    gap: 6px;
-  }
-  #view-en-quiz .toolbar:has(#en-quiz-type-pills:empty) {
-    height: 0 !important;
-    min-height: 0 !important;
-    padding: 0 !important;
-    border: 0 !important;
-    overflow: visible !important;
-    position: relative;
-    z-index: 5;
   }
   #view-en-quiz #en-quiz-gen-toggle-btn {
     flex: none;
@@ -1124,18 +1100,27 @@
   }
   .msync-actions-mob {
     display: grid !important;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
   .msync-actions-mob .msync-act-sub {
     min-height: 42px;
+    min-width: 0 !important;
+    width: 100% !important;
     justify-content: center;
+    box-sizing: border-box !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .msync-actions-mob .msync-act-main {
     grid-column: 1 / -1;
-    width: 100%;
+    width: 100% !important;
+    min-width: 0 !important;
     min-height: 44px;
     justify-content: center;
+    box-sizing: border-box !important;
   }
 
   /* 7. SVG icons in bottom nav */
@@ -3213,5 +3198,109 @@
   .reflex-card kbd,
   .rm-grade-btn kbd {
     display: none !important;
+  }
+
+  /* ---- Mobile Cold Check Template Picker & Copy Modal ---- */
+  #cold-check-copy-modal {
+    z-index: 88 !important;
+  }
+  .cc-copy-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 94vh !important;
+  }
+  .cc-copy-body {
+    padding: 10px !important;
+    overflow-y: auto !important;
+  }
+  .cc-copy-std-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .cc-copy-grid {
+    grid-template-columns: 1fr !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+  .cc-copy-left {
+    max-height: 190px;
+  }
+  .cc-copy-right {
+    max-height: 320px;
+  }
+  .cc-copy-foot {
+    padding: 10px !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .cc-copy-modes {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cc-mode-pill {
+    padding: 6px 4px;
+    font-size: 11px;
+    text-align: center;
+  }
+  .cc-copy-foot-acts {
+    width: 100%;
+    margin-left: 0;
+  }
+  .cc-copy-foot-acts .btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* ---- Mobile Evening English Reminder & Small ENG Dot ---- */
+  #eng-strict-coach-modal {
+    z-index: 90 !important;
+  }
+  .eng-coach-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .rm-goal-hero {
+    padding: 12px !important;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rm-goal-hero-acts {
+    width: 100%;
+  }
+  .rm-goal-hero-acts .btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .rm-due-day-pills {
+    grid-template-columns: 1fr !important;
+  }
+  .rm-due-day-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rm-due-day-item .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .rm-step-tabs.has-4-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .mob-nav-btn {
+    position: relative;
+  }
+  .mob-eng-debt-dot {
+    position: absolute;
+    top: 6px;
+    right: 20px;
+    width: 7px;
+    height: 7px;
+    min-width: 7px;
+    padding: 0;
+    border-radius: 50%;
+    background: #F59E0B;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
   }
 }
