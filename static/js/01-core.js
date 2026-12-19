@@ -29,7 +29,7 @@ const state = {
   englishStreak: null,
   srsCounts: null,
   hasGeminiKey: false,
-  geminiModel: 'gemini-2.0-flash',
+  geminiModel: 'gemini-3.5-flash-lite',
   selectedEnglishVocabId: null,
   enBankListCollapsed: false,
   enBankListPinned: false,

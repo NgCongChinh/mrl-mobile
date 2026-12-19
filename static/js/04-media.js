@@ -8,7 +8,7 @@ function renderAttachmentSection(parentType, parentId, attachments, showDropzone
         const resolved = typeof resolveAssetUrl === 'function' ? resolveAssetUrl(a.file_path) : a.file_path;
         return `
         <div class="shot">
-          <img src="${escapeHtml(resolved)}" alt="" onclick="openLightbox('${escapeHtml(resolved)}', '${escapeHtml(a.caption || parentId)}')" />
+          <img src="${escapeHtml(resolved)}" alt="" data-lb-src="${escapeHtml(resolved)}" data-lb-cap="${escapeHtml(a.caption || parentId)}" onclick="openLightbox(this.dataset.lbSrc, this.dataset.lbCap)" />
           <div class="shot-cap"><span title="${escapeHtml(a.caption || '')}">${escapeHtml(a.caption || 'ẢNH')}</span>
             <button type="button" onclick="deleteAttachment(${a.attachment_id})">Xóa</button></div>
         </div>`;
@@ -68,10 +68,7 @@ function handleDropUpload(event, parentType, parentId) {
 }
 document.addEventListener('paste', (event) => {
   if (event.target?.closest?.('.rich-canvas-box, #scratchpad-canvas, #pane2-scratchpad-canvas')) return;
-  if (!document.getElementById('repair-modal').classList.contains('hidden')) return;
-  if (!document.getElementById('knowledge-modal').classList.contains('hidden')) return;
-  if (!document.getElementById('plc-modal').classList.contains('hidden')) return;
-  if (!document.getElementById('network-modal').classList.contains('hidden')) return;
+  if (document.querySelector('.overlay:not(.hidden), #lightbox-modal:not(.hidden)')) return;
   const items = event.clipboardData?.items;
   if (!items) return;
   let img = null;

@@ -126,7 +126,7 @@ function getPrimaryTargetMeta() {
     const validFi = fi && typeof _wsForItemKind === 'function' && _wsForItemKind(fi.kind) === state.activeWorkspace ? fi : null;
     return _describeDrillTarget(state.activeWorkspace, validFi?.kind || null, validFi?.id || null);
   }
-  if (state.activeTab === 'en-quiz') return { key: 'english:quiz', kind: 'en-quiz', id: null, ws: 'english', badge: 'OPENQUIZ SRS', title: 'Ôn tập SRS & Đa chế độ' };
+  if (state.activeTab === 'en-quiz') return { key: 'english:quiz', kind: 'en-quiz', id: null, ws: 'english', badge: 'LỘ TRÌNH ENG', title: 'Lộ trình Phản xạ Theo Ngày' };
   if (state.activeTab === 'en-coach') return { key: 'english:coach', kind: 'en-coach', id: null, ws: 'english', badge: 'THỰC CHIẾN 1-1', title: 'Dịch câu & Phản xạ nói' };
   if (state.activeTab === 'en-reading') return { key: 'english:reading', kind: 'en-reading', id: null, ws: 'english', badge: 'ĐỌC HIỂU AI', title: 'Đọc hiểu Manual & Tình huống' };
   if (state.activeTab === 'en-vocab-bank') return { key: 'english:vocab', kind: 'en-vocab-bank', id: null, ws: 'english', badge: 'KHO TỪ VỰNG', title: 'Từ vựng & Lexical Chunks' };

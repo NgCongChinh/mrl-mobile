@@ -69,6 +69,7 @@ async function deleteRecord(parentType, id) {
     const res = await fetch(endpointMap[parentType], { method: 'DELETE' });
     if (!res.ok) throw new Error('Xóa thất bại');
     if (typeof removeDeletedFromTabsAndPane2 === 'function') removeDeletedFromTabsAndPane2(parentType, id);
+    if (typeof closeMobileDetailOverlay === 'function') closeMobileDetailOverlay(false);
     showToast(`Đã xóa ${id}`, 'success');
     await fetchBootstrap(false);
   } catch (err) { showToast(err.message, 'error'); }

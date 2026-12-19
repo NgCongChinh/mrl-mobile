@@ -1561,6 +1561,9 @@ function navigateAdjacentEnVocab(delta) {
   const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + items.length) % items.length;
   state.selectedEnglishVocabId = items[nextIdx].id;
   renderEnVocabBankView();
+  if (typeof window.syncMobileDetailTopbar === 'function') {
+    window.syncMobileDetailTopbar('english_card', state.selectedEnglishVocabId);
+  }
   if (typeof pushNavHistory === 'function') pushNavHistory();
 }
 
@@ -1598,7 +1601,7 @@ function renderEnVocabBankView() {
       return `<button type="button" class="chip ${on ? 'active' : ''}" data-ctx-scope="english" data-ctx-key="${escapeHtml(c.key)}" onclick="setEnBankCategory('${escapeHtml(c.key)}')">${escapeHtml(chipDisplayLabel(c))} <span class="cnt">${cnt}</span></button>`;
     });
     pillsEl.innerHTML = cats.join('') +
-      `<button type="button" class="chip chip-manage" onclick="openCategoryManager('english')" title="Tùy chỉnh các nhóm phân loại">⚙</button>`;
+      `<button type="button" class="chip chip-manage" onclick="openCategoryManagerModal('english')" title="Tùy chỉnh các nhóm phân loại">⚙</button>`;
   }
 
   const filtered = getFilteredEnVocab();
@@ -1663,7 +1666,7 @@ function renderEnVocabBankView() {
         <span class="badge">${escapeHtml(cur.category || '')}</span>
         ${cur.word_class ? `<span class="badge">${escapeHtml(cur.word_class)}</span>` : ''}
         ${cur.tag ? `<span class="badge">${escapeHtml(cur.tag)}</span>` : ''}
-        ${cur.card_type === 'slot_swap' ? `<span class="badge" style="color:#FBBF24;border-color:rgba(245,158,11,.4);">Slot Swap (${(cur.slots || []).length})</span>` : ''}
+        ${cur.card_type === 'slot_swap' ? `<span class="badge" style="color:var(--amber);border-color:rgba(245,158,11,.4);">Slot Swap (${(cur.slots || []).length})</span>` : ''}
         ${cur.linked_record_id ? `<span class="badge mono">Liên kết: ${escapeHtml(cur.linked_record_id)}</span>` : ''}
       </div>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;">
@@ -1755,12 +1758,15 @@ async function resetSrsCardFromBank(cardId) {
 }
 
 async function deleteEnVocabBankItem(cardId) {
-  if (!confirm(state.appLang === 'en' ? 'Delete this card permanently?' : 'Xóa vĩnh viễn thẻ từ vựng này khỏi kho SRS?')) return;
+  const msg = state.appLang === 'en' ? 'Delete this card permanently?' : 'Xóa vĩnh viễn thẻ từ vựng này khỏi kho SRS?';
+  const ok = typeof uiConfirm === 'function' ? await uiConfirm(msg) : confirm(msg);
+  if (!ok) return;
   try {
     const res = await fetch(`/api/english/cards/${encodeURIComponent(cardId)}`, { method: 'DELETE' });
     if (!res.ok) throw new Error('Không thể xóa thẻ');
     const data = await res.json();
     _applyEnglishCardsResponse(data);
+    if (typeof closeMobileDetailOverlay === 'function') closeMobileDetailOverlay(false);
     renderEnVocabBankView();
     showToast('Đã xóa thẻ khỏi Kho SRS', 'info');
   } catch (err) {
@@ -2336,7 +2342,7 @@ function renderEnIngestView() {
               <label class="scan-row">
                 <input type="checkbox" ${state.enIngest.selectedScanDrills[i] ? 'checked' : ''} onchange="state.enIngest.selectedScanDrills[${i}] = this.checked" />
                 <div>
-                  <b style="color:#FBBF24;">[Bài dịch thực chiến] ${escapeHtml(d.title || d.linked_record_id)}</b>
+                  <b style="color:var(--amber);">[Bài dịch thực chiến] ${escapeHtml(d.title || d.linked_record_id)}</b>
                   <div style="font-size:12px;color:var(--text);">${escapeHtml(d.source_vi)}</div>
                 </div>
                 <span class="badge mono">${escapeHtml(d.linked_record_id || '')}</span>

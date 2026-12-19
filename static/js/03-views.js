@@ -1801,11 +1801,10 @@ async function applyColdCheckCopyFromPicker() {
   if (_ccCopyPickerState.targetMode === 'modal') {
     const curModalRows = typeof collectModalColdCheckRows === 'function' ? collectModalColdCheckRows() : [];
     if (mode === 'replace' && curModalRows.some((r) => _isColdRowAlreadyMeasured(r))) {
-      const ok = window.confirm(
-        isEn
-          ? 'Replace all current cold check rows (including already entered results)?'
-          : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã nhập kết quả)?'
-      );
+      const msg = isEn
+        ? 'Replace all current cold check rows (including already entered results)?'
+        : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã nhập kết quả)?';
+      const ok = typeof uiConfirm === 'function' ? await uiConfirm(msg) : window.confirm(msg);
       if (!ok) return;
     }
     const finalRows = _combineColdRowsWithMode(curModalRows, copiedRows, mode);
@@ -1830,11 +1829,10 @@ async function applyColdCheckCopyFromPicker() {
 
   const curRows = _resolveColdCheckRowsForCase(targetCase);
   if (mode === 'replace' && curRows.some((r) => _isColdRowAlreadyMeasured(r))) {
-    const ok = window.confirm(
-      isEn
-        ? 'Replace all current cold check rows (including already measured rows)?'
-        : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã đo)?'
-    );
+    const msg = isEn
+      ? 'Replace all current cold check rows (including already measured rows)?'
+      : 'Thay thế toàn bộ bảng đo nguội hiện tại (bao gồm cả dòng bạn đã đo)?';
+    const ok = typeof uiConfirm === 'function' ? await uiConfirm(msg) : window.confirm(msg);
     if (!ok) return;
   }
 

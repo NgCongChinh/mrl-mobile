@@ -336,7 +336,7 @@
   });
 
   /* ======================= Khởi chạy ======================= */
-  let queued = false;
+  let _sweepTimer = null;
   function sweep() {
     mountFilterMenus();
     mountThemeButtons();
@@ -348,10 +348,17 @@
     ['submitRepairForm', 'submitKnowledgeForm', 'submitPlcForm', 'submitNetworkForm', 'submitEnVocabEditorForm', 'submitAiConfigForm'].forEach(wrapSubmit);
     mountPortalSkeleton();
     sweep();
-    new MutationObserver(function () {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(function () { queued = false; sweep(); });
+    new MutationObserver(function (muts) {
+      let hasElementAdd = false;
+      for (let i = 0; i < muts.length; i += 1) {
+        const added = muts[i].addedNodes;
+        for (let j = 0; j < added.length; j += 1) {
+          if (added[j].nodeType === 1) { hasElementAdd = true; break; }
+        }
+        if (hasElementAdd) break;
+      }
+      if (!hasElementAdd || _sweepTimer) return;
+      _sweepTimer = setTimeout(function () { _sweepTimer = null; sweep(); }, 100);
     }).observe(document.body, { childList: true, subtree: true });
   }
   // Script nằm cuối <body> nên DOM đã sẵn sàng; chạy ngay để bọc hàm trước khi app tự khởi động.

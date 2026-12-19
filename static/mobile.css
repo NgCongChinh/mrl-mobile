@@ -425,7 +425,7 @@
     border-right: 0 !important;
   }
   .list-body {
-    padding-bottom: 86px !important;
+    padding-bottom: 102px !important;
     -webkit-overflow-scrolling: touch;
   }
   .row,
@@ -448,18 +448,19 @@
     align-items: center;
     justify-content: center;
     position: fixed;
-    right: 16px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    width: 54px;
-    height: 54px;
+    right: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
     border: 0;
     background: var(--amber);
     color: #0B0B0C;
-    font-size: 28px;
+    font-size: 24px;
     font-weight: 700;
     line-height: 1;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    opacity: 0.94;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.42);
     z-index: 55;
     cursor: pointer;
   }
@@ -817,6 +818,22 @@
     flex: none;
     white-space: nowrap;
     font-size: 11px;
+  }
+  .mob-mode-badge.is-online {
+    color: var(--green);
+  }
+  .mob-mode-badge.is-offline {
+    color: #818CF8;
+  }
+  html[data-theme="light"] .mob-mode-badge.is-offline {
+    color: #4338CA;
+  }
+  html[data-theme="light"] body.ws-english .mob-back-btn {
+    color: #4338CA;
+  }
+  html[data-theme="light"] .mob-gsearch-ws.en {
+    background: #EEF2FF;
+    color: #4338CA;
   }
   .mob-sync-grid-btns {
     display: grid !important;
@@ -2916,7 +2933,7 @@
   .rep-inline-btns {
     width: 100% !important;
     display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
   }
   .rep-inline-btns .btn {
@@ -3019,7 +3036,7 @@
   .uni-inline-bar-btns {
     width: 100% !important;
     display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 6px !important;
   }
   .uni-inline-bar-btns .btn {
@@ -3288,19 +3305,19 @@
   .rm-step-tabs.has-4-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
-  .mob-nav-btn {
+  .mob-nav-btn[data-mob-tab="english"] .mob-nav-ico {
     position: relative;
   }
   .mob-eng-debt-dot {
     position: absolute;
-    top: 6px;
-    right: 20px;
+    top: -2px;
+    right: -5px;
     width: 7px;
     height: 7px;
     min-width: 7px;
     padding: 0;
     border-radius: 50%;
     background: #F59E0B;
-    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+    box-shadow: 0 0 0 2px var(--panel);
   }
 }

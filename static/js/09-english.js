@@ -471,8 +471,12 @@ const UI_I18N_MAP = {
   'Model Gemini': 'Gemini Model',
   'Xóa Key (Dùng Offline)': 'Clear Key (Use Offline)',
   'Lưu cấu hình AI': 'Save AI Config',
-  'gemini-2.0-flash (Nhanh & Miễn phí — Khuyên dùng)': 'gemini-2.0-flash (Fast & Free — Recommended)',
-  'gemini-2.5-flash (Thông minh & Chuẩn xác cao)': 'gemini-2.5-flash (Smart & High Precision)',
+  'gemini-3.5-flash-lite (Khuyên dùng — Siêu nhanh & Miễn phí)': 'gemini-3.5-flash-lite (Recommended — Ultra-fast & Free)',
+  'gemini-flash-lite-latest (Tự cập nhật bản Lite mới nhất)': 'gemini-flash-lite-latest (Auto-updated latest Lite)',
+  'gemini-3.8-flash (Thông minh nhất — tự chuyển Lite nếu quá tải)': 'gemini-3.8-flash (Smartest — auto-fallback to Lite if busy)',
+  'gemini-3.1-flash-lite (Ổn định & Nhẹ)': 'gemini-3.1-flash-lite (Stable & Lightweight)',
+  'gemini-2.5-flash (Key cũ — tự chuyển model mới nếu 404)': 'gemini-2.5-flash (Legacy Key — auto-fallback on 404)',
+  'gemini-2.0-flash (Key cũ — tự chuyển model mới nếu 404)': 'gemini-2.0-flash (Legacy Key — auto-fallback on 404)',
   'Không cần API Key / Không có mạng:': 'No API Key / Offline:',
   'Phần mềm vẫn chạy đầy đủ bằng': 'Runs 100% locally using the',
   'Offline Rule-based Generator & Grammar Coach': 'Offline Rule-based Generator & Grammar Coach',
@@ -1447,7 +1451,7 @@ function syncEnUiState() {
         ? 'Đang BẬT học Tiếng Anh (quét chữ để dịch, gạch chân thuật ngữ). Bấm để tắt.'
         : 'Đang TẮT tự động hiện ô dịch. Bấm để bật chế độ học Tiếng Anh song ngữ.');
   });
-  const count = String((state.englishCards || []).length || (state.enVocabulary || []).length);
+  const count = String((state.enVocabulary || []).length);
   document.querySelectorAll('.en-vocab-count').forEach((el) => {
     el.textContent = count;
   });

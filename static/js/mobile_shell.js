@@ -85,6 +85,7 @@
         { lbl: isEn ? 'Knowledge & SOP' : 'Kiến thức & SOP', on: state.activeTab === 'knowledge', act: "mobileSubGo('mrl','knowledge')" },
         { lbl: isEn ? 'Cross-Ref Dict' : 'Từ điển mã lỗi', on: state.activeTab === 'dictionary', act: "mobileSubGo('mrl','dictionary')" },
         { lbl: isEn ? 'Flashcards' : 'Flashcard MRL', on: state.activeTab === 'flashcards', act: "mobileSubGo('mrl','flashcards')" },
+        { lbl: isEn ? 'Scratchpad' : 'Vở nháp', on: state.activeTab === 'scratchpad', act: "mobileSubGo('mrl','scratchpad')" },
       ];
     } else if (state.activeWorkspace === 'plc' || state.activeWorkspace === 'network') {
       pills = [
@@ -221,6 +222,12 @@
     _syncMobileChrome();
   };
 
+  window.syncMobileDetailTopbar = function (kind, id) {
+    if (!isMobileViewport() || !document.body.classList.contains('mobile-detail-open')) return;
+    _mobileDetail = { kind, id };
+    _updateDetailTopbar();
+  };
+
   let _wakeLockSentinel = null;
   let _suppressPopCount = 0;
 
@@ -294,11 +301,19 @@
     const id = topEl.id;
     if (id === 'crossref-overlay' && typeof closeCrossRefDrawer === 'function') closeCrossRefDrawer();
     else if (id === 'en-vocab-modal' && typeof closeVocabModal === 'function') closeVocabModal();
+    else if (id === 'en-vocab-edit-modal' && typeof closeEnVocabEditorModal === 'function') closeEnVocabEditorModal();
     else if (id === 'en-ai-config-modal' && typeof closeAiConfigModal === 'function') closeAiConfigModal();
+    else if (id === 'eng-strict-coach-modal' && typeof closeStrictCoachModal === 'function') closeStrictCoachModal();
+    else if (id === 'en-roadmap-import-modal' && typeof closeRoadmapImportModal === 'function') closeRoadmapImportModal();
+    else if (id === 'cold-check-copy-modal' && typeof closeColdCheckCopyModal === 'function') closeColdCheckCopyModal();
+    else if (id === 'repair-report-modal' && typeof closeRepairReportModal === 'function') closeRepairReportModal();
+    else if (id === 'category-manager-modal' && typeof closeCategoryManagerModal === 'function') closeCategoryManagerModal();
     else if (id === 'mobile-sync-modal') closeMobileSyncModal();
     else topEl.classList.add('hidden');
     return true;
   }
+
+  let _closingOverlayViaPop = false;
 
   function _setupOverlayBackObserver() {
     if (typeof MutationObserver === 'undefined') return;
@@ -311,6 +326,12 @@
         const isOpen = !el.classList.contains('hidden');
         if (isOpen && (!history.state || !history.state.mrlMobOverlay)) {
           try { history.pushState({ mrlMobOverlay: true }, ''); } catch (_) {}
+        } else if (!isOpen && !_closingOverlayViaPop && history.state && history.state.mrlMobOverlay) {
+          const anyStillOpen = Boolean(document.querySelector('#lightbox-modal:not(.hidden), .overlay:not(.hidden)'));
+          if (!anyStillOpen) {
+            _suppressPopCount += 1;
+            try { history.back(); } catch (_) { _suppressPopCount = Math.max(0, _suppressPopCount - 1); }
+          }
         }
       }
     });
@@ -327,9 +348,21 @@
       return;
     }
     if (!isMobileViewport()) return;
-    if (_closeTopOverlayFromBack()) return;
+    _closingOverlayViaPop = true;
+    const closedOv = _closeTopOverlayFromBack();
+    _closingOverlayViaPop = false;
+    if (closedOv) return;
     if (document.body.classList.contains('mobile-detail-open')) {
       closeMobileDetailOverlay(true);
+      return;
+    }
+    if (
+      state.activeWorkspace === 'english'
+      && state.activeTab === 'en-quiz'
+      && (state.enRoadmap?.view === 'session' || state.enRoadmap?.view === 'day_list')
+      && typeof backToRoadmapDashboard === 'function'
+    ) {
+      backToRoadmapDashboard();
       return;
     }
     if (_mobileSyncOpen || state.activeWorkspace) {
@@ -449,6 +482,22 @@
       wrapped._mobNavWrapped = true;
       window[fnName] = wrapped;
     });
+
+    // Push a lightweight history entry when entering English Roadmap session/day_list on Mobile
+    // so Android/iOS hardware Back cleanly returns to the Roadmap Dashboard instead of Portal
+    ['startRoadmapDaySession', 'startRoadmapDueSession', 'openRoadmapDayList'].forEach((fnName) => {
+      const orig = window[fnName];
+      if (typeof orig !== 'function' || orig._mobRmWrapped) return;
+      const wrapped = function () {
+        const out = orig.apply(this, arguments);
+        if (isMobileViewport() && (!history.state || !history.state.mrlMobRoadmap)) {
+          try { history.pushState({ mrlMobRoadmap: true }, ''); } catch (_) {}
+        }
+        return out;
+      };
+      wrapped._mobRmWrapped = true;
+      window[fnName] = wrapped;
+    });
   }
 
   // Touch tap-to-flip on English SRS Flashcard face
@@ -522,7 +571,7 @@
     host.innerHTML = `
       <div class="mob-sync-head">
         <div class="mob-sync-title">☁️ ${isEn ? 'Sync, Backup & Mobile Settings' : 'Đồng bộ Cloud & Cài đặt Mobile'}</div>
-        <span class="badge mono" style="color:${mode === 'online' ? 'var(--green)' : '#818CF8'};">
+        <span class="badge mono mob-mode-badge ${mode === 'online' ? 'is-online' : 'is-offline'}">
           ${mode === 'online' ? '🟢 PC LAN' : '📱 OFFLINE IDB'}
         </span>
       </div>
@@ -549,7 +598,7 @@
             <span class="mob-sync-btn-txt">AI Gemini: ${state.hasGeminiKey ? (isEn ? 'ON' : 'BẬT') : (isEn ? 'OFF' : 'TẮT')} · ${escapeHtml(state.geminiModel || 'gemini-3.5-flash-lite')}</span>
           </button>
           <button type="button" class="btn ${state.enMode ? 'split-on' : ''}" onclick="toggleEnMode()">🇬🇧 ${isEn ? (state.enMode ? 'EN Study: ON' : 'EN Study: OFF') : (state.enMode ? 'Song ngữ: BẬT' : 'Song ngữ: TẮT')}</button>
-          <button type="button" class="btn" onclick="if(typeof openVocabModal==='function')openVocabModal()">⭐ ${isEn ? 'Vocab' : 'Sổ từ vựng'} (${(state.englishCards || []).length || (state.enVocabulary || []).length})</button>
+          <button type="button" class="btn" onclick="if(typeof openVocabModal==='function')openVocabModal()">⭐ ${isEn ? 'Vocab' : 'Sổ từ vựng'} (${(state.enVocabulary || []).length})</button>
           <button type="button" class="btn" onclick="toggleMobileSyncLang()">🌐 ${state.appLang === 'en' ? 'Ngôn ngữ: EN → VI' : 'Ngôn ngữ: VI → EN'}</button>
           <button type="button" class="btn" onclick="document.querySelector('.theme-btn')?.click(); renderMobileSyncPanel();">◑ ${document.documentElement.dataset.theme === 'light' ? (isEn ? 'Dark Mode' : 'Chế độ tối') : (isEn ? 'Light Mode' : 'Chế độ sáng')}</button>
           <button type="button" class="btn btn-indigo mob-sync-btn-full" onclick="MRLCoreStore.checkOtaUpdate()">🚀 ${isEn ? 'Check App Update (OTA)' : 'Kiểm tra cập nhật (OTA Update)'}</button>

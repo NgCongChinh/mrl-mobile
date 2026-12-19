@@ -2189,6 +2189,9 @@ function renderFlashcardStage() {
 function _hasOpenOverlay() {
   return (
     !(document.getElementById('eng-strict-coach-modal')?.classList.contains('hidden') ?? true) ||
+    !(document.getElementById('en-roadmap-import-modal')?.classList.contains('hidden') ?? true) ||
+    !(document.getElementById('repair-report-modal')?.classList.contains('hidden') ?? true) ||
+    !(document.getElementById('mobile-sync-modal')?.classList.contains('hidden') ?? true) ||
     !(document.getElementById('cold-check-copy-modal')?.classList.contains('hidden') ?? true) ||
     !document.getElementById('lightbox-modal').classList.contains('hidden') ||
     !document.getElementById('crossref-overlay').classList.contains('hidden') ||
@@ -2282,6 +2285,9 @@ document.addEventListener('keydown', (e) => {
       if (typeof closeVocabModal === 'function') closeVocabModal();
       if (typeof closeEnVocabEditorModal === 'function') closeEnVocabEditorModal();
       if (typeof closeAiConfigModal === 'function') closeAiConfigModal();
+      if (typeof closeRoadmapImportModal === 'function') closeRoadmapImportModal();
+      if (typeof closeRepairReportModal === 'function') closeRepairReportModal();
+      if (typeof closeMobileSyncModal === 'function') closeMobileSyncModal();
       return;
     }
     if (state.inlineChipEdit) {

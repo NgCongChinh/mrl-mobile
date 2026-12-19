@@ -8,8 +8,11 @@
   const OVERLAYS = {
     'crossref-overlay': 'crossref-title',
     'repair-modal': 'repair-modal-title',
+    'repair-report-modal': 'rr-modal-title',
     'cold-check-copy-modal': 'cold-check-copy-title',
     'eng-strict-coach-modal': 'eng-strict-coach-title',
+    'en-roadmap-import-modal': 'en-roadmap-import-title',
+    'mobile-sync-modal': 'mobile-sync-modal-title',
     'knowledge-modal': 'knowledge-modal-title',
     'plc-modal': 'plc-modal-title',
     'network-modal': 'network-modal-title',
@@ -147,12 +150,32 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  /* ---------- Khởi chạy + theo dõi DOM động ---------- */
-  let queued = false;
-  function schedule() {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(function () { queued = false; enhance(document); });
+  /* ---------- Khởi chạy + theo dõi DOM động (tối ưu CPU / throttle 120ms) ---------- */
+  let _enhanceTimer = null;
+  let _pendingRoots = new Set();
+  function schedule(root) {
+    _pendingRoots.add(root || document);
+    if (_enhanceTimer) return;
+    _enhanceTimer = setTimeout(function () {
+      _enhanceTimer = null;
+      const roots = Array.from(_pendingRoots);
+      _pendingRoots.clear();
+      if (roots.includes(document) || roots.length > 8) {
+        enhance(document);
+      } else {
+        roots.forEach(function (r) {
+          if (r && r.isConnected) enhance(r);
+        });
+      }
+    }, 120);
+  }
+
+  function _isHighFreqNoiseTarget(el) {
+    if (!el || el.nodeType !== 1) return true;
+    const id = el.id || '';
+    if (id.includes('-timer-')) return true;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    return cls.includes('timer') || cls.includes('progress');
   }
 
   function init() {
@@ -160,13 +183,24 @@
     enhance(document);
     document.addEventListener('keydown', trapTab, true);
     const mo = new MutationObserver(function (muts) {
+      let needSync = false;
       for (const m of muts) {
         if (m.type === 'attributes' && m.attributeName === 'class') {
           const t = m.target;
-          if (t.classList.contains('overlay') || t.classList.contains('lightbox')) onOverlayToggle(t);
+          if (!t || t.nodeType !== 1) continue;
+          if (t.classList.contains('overlay') || t.classList.contains('lightbox')) {
+            onOverlayToggle(t);
+            needSync = true;
+          } else if (t.matches && t.matches('.chip, .seg button, .ws-pill, .pane2-pill, .nav-item, .etab')) {
+            needSync = true;
+          }
+        } else if (m.type === 'childList' && m.addedNodes && m.addedNodes.length) {
+          if (!_isHighFreqNoiseTarget(m.target)) {
+            schedule(m.target);
+          }
         }
       }
-      schedule();
+      if (needSync) schedule(document);
     });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   }

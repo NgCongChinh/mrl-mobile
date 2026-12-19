@@ -237,15 +237,27 @@
 
   function parseTs(val) {
     if (!val) return 0;
+    const iso = ensureIsoTs(val);
+    if (!iso) return 0;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+
+  function parseLocalTs(val) {
+    if (!val) return 0;
     const raw = String(val).trim();
     if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)) {
       const msLocal = Date.parse(raw.replace(' ', 'T'));
       if (!Number.isNaN(msLocal)) return msLocal;
     }
-    const iso = ensureIsoTs(raw);
-    if (!iso) return 0;
-    const ms = Date.parse(iso);
-    return Number.isNaN(ms) ? 0 : ms;
+    return parseTs(raw);
+  }
+
+  function _recordTs(rec) {
+    if (!rec) return 0;
+    if (rec.updated_at) return parseTs(rec.updated_at);
+    if (rec.last_reviewed_at) return parseLocalTs(rec.last_reviewed_at);
+    return parseTs(rec.created_at);
   }
 
   // -------------------------------------------------------------------------
@@ -364,7 +376,7 @@
     const roadmapCards = [];
     allCards.forEach((c) => {
       const st = c.srs_stage || 'new';
-      const nxtMs = parseTs(c.next_review_at);
+      const nxtMs = parseLocalTs(c.next_review_at);
       c.is_due = (st === 'learning' || st === 'review') && (!nxtMs || nxtMs <= nowMs);
       if (_isRoadmapCardJS(c)) roadmapCards.push(c);
     });
@@ -434,9 +446,30 @@
       });
     }
 
+    // Compute historical longest streak across all logged study dates
+    const studiedDates = Array.from(byDate.entries())
+      .filter(([, r]) => (Number(r.cards_reviewed || 0) + Number(r.combat_completed || 0)) > 0)
+      .map(([d]) => d)
+      .sort();
+    let longestStreak = currentStreak;
+    let runStreak = 0;
+    let prevDayMs = null;
+    studiedDates.forEach((dk) => {
+      const parts = dk.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) return;
+      const curMs = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+      if (prevDayMs !== null && Math.round((curMs - prevDayMs) / 86400000) === 1) {
+        runStreak += 1;
+      } else {
+        runStreak = 1;
+      }
+      if (runStreak > longestStreak) longestStreak = runStreak;
+      prevDayMs = curMs;
+    });
+
     return {
       current_streak: currentStreak,
-      longest_streak: Math.max(currentStreak, ...Array.from(byDate.values()).map(() => currentStreak), 0),
+      longest_streak: longestStreak,
       daily_goal: dailyGoal,
       today_done: todayDone,
       goal_reached: todayDone >= dailyGoal,
@@ -619,7 +652,7 @@
     return {
       ...snap,
       has_gemini_key: Boolean(aiCfg.gemini_api_key),
-      gemini_model: aiCfg.gemini_model || 'gemini-2.0-flash',
+      gemini_model: aiCfg.gemini_model || 'gemini-3.5-flash-lite',
       cloud_sync: {
         has_token: Boolean(syncCfg.github_token),
         gist_id: syncCfg.gist_id || '',
@@ -3096,14 +3129,77 @@
     }
     match = p.match(/^\/api\/workspace-categories\/([^/]+)$/);
     if (match && m === 'PUT') {
-      const sc = decodeURIComponent(match[1]);
+      const sc = decodeURIComponent(match[1]).trim().toLowerCase();
       snap.workspace_categories = snap.workspace_categories || {};
-      snap.workspace_categories[sc] = (body.items || []).map((it) => ({
-        key: it.key || it.label,
-        label: it.label || it.key,
-      }));
+      const oldItems = Array.isArray(snap.workspace_categories[sc]) && snap.workspace_categories[sc].length
+        ? snap.workspace_categories[sc]
+        : (DEFAULT_WORKSPACE_CATEGORIES[sc] || []);
+      const oldMap = new Map(oldItems.map((x) => [x.key, x.label]));
+      const renamePairs = [];
+      const seenKeys = new Set();
+      const newItems = [];
+      (body.items || []).forEach((it) => {
+        const rawLbl = String(it.label || it.key || '').trim();
+        if (!rawLbl) return;
+        const origK = String(it.original_key || '').trim();
+        let k = '';
+        let lbl = rawLbl.toUpperCase();
+        if (origK && oldMap.has(origK)) {
+          if (sc === 'repair' || sc === 'knowledge') {
+            k = origK;
+          } else if (rawLbl.toUpperCase() === String(oldMap.get(origK) || '').toUpperCase() && rawLbl === origK) {
+            k = origK;
+            lbl = oldMap.get(origK);
+          } else if (rawLbl.toUpperCase() === String(oldMap.get(origK) || '').toUpperCase()) {
+            k = origK;
+          } else {
+            k = rawLbl;
+            if (k !== origK) renamePairs.push([origK, k]);
+          }
+        } else {
+          k = String(it.key || '').trim() || rawLbl;
+        }
+        if (seenKeys.has(k.toLowerCase())) return;
+        seenKeys.add(k.toLowerCase());
+        newItems.push({ key: k, label: lbl });
+      });
+      if (!newItems.length) return _jsonResponse({ detail: 'Phải giữ lại ít nhất 1 danh mục' }, 400);
+
+      const scopeColMap = {
+        repair: [snap.repair_cases || [], 'device_category'],
+        knowledge: [snap.knowledge_items || [], 'source_group'],
+        plc: [snap.plc_notes || [], 'category'],
+        network: [snap.network_notes || [], 'protocol'],
+        english: [snap.english_cards || [], 'category'],
+      };
+      const pair = scopeColMap[sc];
+      if (pair) {
+        const [arr, col] = pair;
+        const nowIso = utcNowIso();
+        renamePairs.forEach(([oldK, newK]) => {
+          arr.forEach((rec) => {
+            if (rec && rec[col] === oldK) {
+              rec[col] = newK;
+              rec.updated_at = nowIso;
+            }
+          });
+        });
+        const validKeys = new Set(newItems.map((x) => x.key));
+        const renamedOld = new Set(renamePairs.map(([ok]) => ok));
+        const fallbackKey = (body.fallback_key && validKeys.has(body.fallback_key)) ? body.fallback_key : newItems[0].key;
+        const removedKeys = new Set(oldItems.map((x) => x.key).filter((ok) => !validKeys.has(ok) && !renamedOld.has(ok)));
+        if (removedKeys.size) {
+          arr.forEach((rec) => {
+            if (rec && removedKeys.has(rec[col])) {
+              rec[col] = fallbackKey;
+              rec.updated_at = nowIso;
+            }
+          });
+        }
+      }
+      snap.workspace_categories[sc] = newItems;
       await saveLocalSnapshot(snap);
-      return _jsonResponse({ ..._bootstrapPayloadFromSnap(snap), scope: sc, items: snap.workspace_categories[sc] });
+      return _jsonResponse({ ..._bootstrapPayloadFromSnap(snap), scope: sc, items: newItems });
     }
     match = p.match(/^\/api\/records\/([^/]+)\/([^/]+)\/category$/);
     if (match && m === 'PATCH') {
@@ -3178,14 +3274,23 @@
     }
     match = p.match(/^\/api\/en\/vocabulary\/([^/]+)$/);
     if (match && m === 'DELETE') {
-      const rawId = decodeURIComponent(match[1]);
+      const rawId = decodeURIComponent(match[1]).trim();
       snap.english_cards = snap.english_cards || [];
-      let idx = -1;
-      const num = Number(rawId);
-      if (!Number.isNaN(num) && Number.isInteger(num) && num >= 1 && num <= snap.english_cards.length) {
-        idx = num - 1;
-      } else {
-        idx = snap.english_cards.findIndex((c) => String(c.id) === rawId);
+      let idx = snap.english_cards.findIndex((c) => String(c.id) === rawId);
+      if (idx < 0) {
+        const vocabEntry = (snap.en_vocabulary || []).find((v) => String(v.id) === rawId || String(v.card_id || '') === rawId);
+        if (vocabEntry) {
+          if (vocabEntry.card_id) {
+            idx = snap.english_cards.findIndex((c) => String(c.id) === String(vocabEntry.card_id));
+          }
+          if (idx < 0 && vocabEntry.en_term) {
+            const targetTerm = String(vocabEntry.en_term).trim().toLowerCase();
+            idx = snap.english_cards.findIndex((c) => !_isRoadmapCardJS(c) && String(c.term || '').trim().toLowerCase() === targetTerm);
+            if (idx < 0) {
+              idx = snap.english_cards.findIndex((c) => String(c.term || '').trim().toLowerCase() === targetTerm);
+            }
+          }
+        }
       }
       if (idx >= 0) {
         const removed = snap.english_cards.splice(idx, 1)[0];
@@ -4223,8 +4328,8 @@
       const tombTs = parseTs(tombstones[tKey] || '');
       const loc = locMap.get(id);
       const rem = remMap.get(id);
-      const locTs = loc ? parseTs(loc.updated_at || loc.last_reviewed_at || loc.created_at) : 0;
-      const remTs = rem ? parseTs(rem.updated_at || rem.last_reviewed_at || rem.created_at) : 0;
+      const locTs = _recordTs(loc);
+      const remTs = _recordTs(rem);
       const bestTs = Math.max(locTs, remTs);
 
       if (tombTs > 0 && tombTs >= bestTs) {

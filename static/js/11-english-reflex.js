@@ -1017,7 +1017,9 @@
   }
 
   async function deleteRoadmapSingleCard(cardId) {
-    if (!confirm(`Xóa câu "${cardId}" khỏi lộ trình?`)) return;
+    const msg = `Xóa câu "${cardId}" khỏi lộ trình?`;
+    const ok = typeof uiConfirm === 'function' ? await uiConfirm(msg) : confirm(msg);
+    if (!ok) return;
     try {
       const res = await fetch(`/api/english/cards/${encodeURIComponent(cardId)}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Không thể xóa câu này');
@@ -1038,7 +1040,9 @@
     const days = getRoadmapDaysSummary();
     const target = days.find((d) => d.dayKey === dayKey);
     if (!target || !target.cards.length) return;
-    if (!confirm(`Xóa toàn bộ ${target.total} câu của "${dayKey}"? Thao tác sẽ đồng bộ xóa cả trên Cloud Gist.`)) return;
+    const msg = `Xóa toàn bộ ${target.total} câu của "${dayKey}"? Thao tác sẽ đồng bộ xóa cả trên Cloud Gist.`;
+    const ok = typeof uiConfirm === 'function' ? await uiConfirm(msg) : confirm(msg);
+    if (!ok) return;
     try {
       const res = await fetch('/api/english/cards/delete-batch', {
         method: 'POST',
@@ -1059,7 +1063,10 @@
   // -------------------------------------------------------------------------
   // 3-Button Memory Grader (1: Quên -> SM-2 1 | 2: Nhớ mờ -> SM-2 2 | 3: Thuộc chắc -> SM-2 4)
   // -------------------------------------------------------------------------
+  let _isGradingRoadmapCard = false;
+
   async function gradeRoadmapMemory(cardId, memoryChoice) {
+    if (_isGradingRoadmapCard) return;
     const choice = Number(memoryChoice); // 1, 2, or 3
     const step = state.enRoadmap.sessionStep || 'A';
     if (step === 'A' && reflexState.aTimedOut && !reflexState.aSoftUnlocked && choice === 3) {
@@ -1071,91 +1078,99 @@
       return;
     }
 
-    const sm2Grade = choice === 1 ? 1 : (choice === 2 ? 2 : 4);
-    if (choice <= 2) {
-      if (!Array.isArray(state.enRoadmap.weakCardIds)) state.enRoadmap.weakCardIds = [];
-      if (!state.enRoadmap.weakCardIds.includes(cardId)) state.enRoadmap.weakCardIds.push(cardId);
-    }
-
-    // In Quick Review (Step Q), re-queue forgotten cards (choice === 1) at the end of the round!
-    if (step === 'Q' && choice === 1) {
-      if (!Array.isArray(state.enRoadmap.quickQueueIds) || !state.enRoadmap.quickQueueIds.length) {
-        state.enRoadmap.quickQueueIds = _getRoadmapSessionDeck().map((c) => c.id);
-      }
-      state.enRoadmap.quickRetryMap = state.enRoadmap.quickRetryMap || {};
-      const curRetries = Number(state.enRoadmap.quickRetryMap[cardId] || 0);
-      if (curRetries < 3) {
-        state.enRoadmap.quickQueueIds.push(cardId);
-        state.enRoadmap.quickRetryMap[cardId] = curRetries + 1;
-        if (typeof showToast === 'function') {
-          showToast('Đã xếp câu này xuống cuối vòng để hỏi lại cho tới khi bạn nhớ!', 'info');
-        }
-      }
-    }
-
-    const deck = _getRoadmapSessionDeck();
-    const curIdx = Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1));
-    const isLastInStep = curIdx >= deck.length - 1;
-
-    // Pre-trigger audio synchronously for Step A next card (mobile autoplay safe)
-    if (step === 'A' && !isLastInStep && deck[curIdx + 1]) {
-      const nextCard = deck[curIdx + 1];
-      _clearModeATimer();
-      _prepareModeAState(nextCard, 'speaking');
-      _triggerModeASpeech(nextCard);
-    } else {
-      cleanupReflexSession();
-    }
-
-    const prevCoach = getRoadmapCoachStatus();
-    const modeMap = { Q: 'combat_reflex', A: 'audio_reflex', B: 'combat_reflex', C: 'slot_swap' };
+    _isGradingRoadmapCard = true;
     try {
-      const res = await fetch(`/api/english/cards/${encodeURIComponent(cardId)}/review`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grade: sm2Grade, mode: modeMap[step] || 'audio_reflex' }),
-      });
-      if (!res.ok) throw new Error('Không thể lưu tiến độ SRS');
-      const data = await res.json();
-      if (typeof _applyEnglishCardsResponse === 'function') _applyEnglishCardsResponse(data);
-    } catch (err) {
-      if (typeof showToast === 'function') showToast(err.message, 'error');
-    }
+      const sm2Grade = choice === 1 ? 1 : (choice === 2 ? 2 : 4);
+      if (choice <= 2) {
+        if (!Array.isArray(state.enRoadmap.weakCardIds)) state.enRoadmap.weakCardIds = [];
+        if (!state.enRoadmap.weakCardIds.includes(cardId)) state.enRoadmap.weakCardIds.push(cardId);
+      }
 
-    if (isLastInStep) {
-      cleanupReflexSession();
-      state.enRoadmap.stepDone = true;
-      if (state.enRoadmap.sessionScope === 'day' && state.enRoadmap.sessionDayKey) {
-        const afterDays = getRoadmapDaysSummary();
-        const afterDayObj = afterDays.find((d) => d.dayKey === state.enRoadmap.sessionDayKey);
-        if (
-          afterDayObj
-          && afterDayObj.due === 0
-          && (afterDayObj.fresh === 0 || (state.enRoadmap.sessionScopeMode === 'day_all' && (step === 'Q' || step === 'C')))
-        ) {
-          markRoadmapDayClearedToday(afterDayObj.dayKey);
+      // In Quick Review (Step Q), re-queue forgotten cards (choice === 1) at the end of the round!
+      let forgotUnresolved = false;
+      if (step === 'Q' && choice === 1) {
+        if (!Array.isArray(state.enRoadmap.quickQueueIds) || !state.enRoadmap.quickQueueIds.length) {
+          state.enRoadmap.quickQueueIds = _getRoadmapSessionDeck().map((c) => c.id);
+        }
+        state.enRoadmap.quickRetryMap = state.enRoadmap.quickRetryMap || {};
+        const curRetries = Number(state.enRoadmap.quickRetryMap[cardId] || 0);
+        if (curRetries < 3) {
+          state.enRoadmap.quickQueueIds.push(cardId);
+          state.enRoadmap.quickRetryMap[cardId] = curRetries + 1;
+          if (typeof showToast === 'function') {
+            showToast('Đã xếp câu này xuống cuối vòng để hỏi lại cho tới khi bạn nhớ!', 'info');
+          }
+        } else {
+          forgotUnresolved = true;
         }
       }
-      const nextCoach = getRoadmapCoachStatus();
-      if (!prevCoach.dayGoalReached && nextCoach.dayGoalReached && typeof showToast === 'function') {
-        showToast('🎉 Tuyệt vời! Bạn đã hoàn thành mục tiêu 1 Ngày Tiếng Anh hôm nay!', 'success');
+
+      const deck = _getRoadmapSessionDeck();
+      const curIdx = Math.min(state.enRoadmap.cardIdx || 0, Math.max(0, deck.length - 1));
+      const isLastInStep = curIdx >= deck.length - 1;
+
+      // Pre-trigger audio synchronously for Step A next card (mobile autoplay safe)
+      if (step === 'A' && !isLastInStep && deck[curIdx + 1]) {
+        const nextCard = deck[curIdx + 1];
+        _clearModeATimer();
+        _prepareModeAState(nextCard, 'speaking');
+        _triggerModeASpeech(nextCard);
+      } else {
+        cleanupReflexSession();
       }
-    } else {
-      state.enRoadmap.cardIdx = curIdx + 1;
-      state.enRoadmap.stepDone = false;
-      reflexState.cSlotIdx = 0;
-      reflexState.cElapsedMs = 0;
-      const updatedDeck = _getRoadmapSessionDeck();
-      const upcoming = updatedDeck[state.enRoadmap.cardIdx];
-      if (step === 'Q' && upcoming) {
-        _prepareModeQState(upcoming);
-      } else if (step === 'B' && upcoming) {
-        _prepareModeBState(upcoming);
+
+      const prevCoach = getRoadmapCoachStatus();
+      const modeMap = { Q: 'combat_reflex', A: 'audio_reflex', B: 'combat_reflex', C: 'slot_swap' };
+      try {
+        const res = await fetch(`/api/english/cards/${encodeURIComponent(cardId)}/review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ grade: sm2Grade, mode: modeMap[step] || 'audio_reflex' }),
+        });
+        if (!res.ok) throw new Error('Không thể lưu tiến độ SRS');
+        const data = await res.json();
+        if (typeof _applyEnglishCardsResponse === 'function') _applyEnglishCardsResponse(data);
+      } catch (err) {
+        if (typeof showToast === 'function') showToast(err.message, 'error');
       }
+
+      if (isLastInStep) {
+        cleanupReflexSession();
+        state.enRoadmap.stepDone = true;
+        if (!forgotUnresolved && choice > 1 && state.enRoadmap.sessionScope === 'day' && state.enRoadmap.sessionDayKey) {
+          const afterDays = getRoadmapDaysSummary();
+          const afterDayObj = afterDays.find((d) => d.dayKey === state.enRoadmap.sessionDayKey);
+          if (
+            afterDayObj
+            && afterDayObj.due === 0
+            && (afterDayObj.fresh === 0 || (state.enRoadmap.sessionScopeMode === 'day_all' && (step === 'Q' || step === 'C')))
+          ) {
+            markRoadmapDayClearedToday(afterDayObj.dayKey);
+          }
+        }
+        const nextCoach = getRoadmapCoachStatus();
+        if (!prevCoach.dayGoalReached && nextCoach.dayGoalReached && typeof showToast === 'function') {
+          showToast('🎉 Tuyệt vời! Bạn đã hoàn thành mục tiêu 1 Ngày Tiếng Anh hôm nay!', 'success');
+        }
+      } else {
+        state.enRoadmap.cardIdx = curIdx + 1;
+        state.enRoadmap.stepDone = false;
+        reflexState.cSlotIdx = 0;
+        reflexState.cElapsedMs = 0;
+        const updatedDeck = _getRoadmapSessionDeck();
+        const upcoming = updatedDeck[state.enRoadmap.cardIdx];
+        if (step === 'Q' && upcoming) {
+          _prepareModeQState(upcoming);
+        } else if (step === 'B' && upcoming) {
+          _prepareModeBState(upcoming);
+        }
+      }
+      if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
+      if (typeof saveWorkspaceMemory === 'function') saveWorkspaceMemory('english');
+      _rerenderRoadmap();
+    } finally {
+      _isGradingRoadmapCard = false;
     }
-    if (typeof refreshStrictCoachUi === 'function') refreshStrictCoachUi();
-    if (typeof saveWorkspaceMemory === 'function') saveWorkspaceMemory('english');
-    _rerenderRoadmap();
   }
 
   function _computeNextFuzzyDays(card) {
@@ -2791,10 +2806,16 @@
 
   // Backward-compatible LMW importer helper (used only when empty state or called directly)
   async function importLmwWeek1Day1Pack(opts = {}) {
+    const modeToStep = { audio_reflex: 'A', combat_reflex: 'B', slot_swap: 'C', quick: 'Q' };
+    const targetStep = modeToStep[String(opts.mode || '').toLowerCase()] || 'A';
     const existingIds = new Set(_getAllCards().map((c) => String(c.id || '').trim()));
     const toInsert = LMW_WEEK1_DAY1_CARDS.filter((c) => !existingIds.has(c.id));
     if (!toInsert.length) {
-      if (typeof showToast === 'function') showToast('Gói Tuần 1 - Ngày 1 (10 câu) đã có sẵn.', 'info');
+      if (opts.switchToReflex) {
+        startRoadmapDaySession('Tuần 1 - Ngày 1', targetStep, 0);
+      } else if (typeof showToast === 'function') {
+        showToast('Gói Tuần 1 - Ngày 1 (10 câu) đã có sẵn.', 'info');
+      }
       return { inserted_cards: 0, skipped_cards: LMW_WEEK1_DAY1_CARDS.length };
     }
     try {
@@ -2807,8 +2828,53 @@
       const data = await res.json();
       if (typeof _applyEnglishCardsResponse === 'function') _applyEnglishCardsResponse(data);
       _rerenderRoadmap();
-      if (opts.switchToReflex) startRoadmapDaySession('Tuần 1 - Ngày 1', 'A', 0);
+      if (opts.switchToReflex) startRoadmapDaySession('Tuần 1 - Ngày 1', targetStep, 0);
       if (typeof showToast === 'function') showToast(`Đã nạp ${data.inserted_cards || toInsert.length} câu Tuần 1 - Ngày 1`, 'success');
+      return data;
+    } catch (err) {
+      if (typeof showToast === 'function') showToast(err.message, 'error');
+      return null;
+    }
+  }
+
+  async function importCustomReflexJsonCards(rawText) {
+    const txt = String(rawText || '').trim();
+    if (!txt) {
+      if (typeof showToast === 'function') showToast('Vui lòng dán mảng JSON thẻ trước khi nạp', 'info');
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(txt);
+    } catch (err) {
+      if (typeof showToast === 'function') showToast(`JSON sai cú pháp: ${err.message}`, 'error');
+      return null;
+    }
+    const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.cards) ? parsed.cards : []);
+    if (!arr.length) {
+      if (typeof showToast === 'function') showToast('JSON phải là mảng các câu học (ví dụ: [{...}])', 'error');
+      return null;
+    }
+    const existingIds = new Set(_getAllCards().map((c) => String(c.id || '').trim()));
+    const toSend = arr.filter((c) => c && typeof c === 'object' && (!c.id || !existingIds.has(String(c.id).trim())));
+    if (!toSend.length) {
+      if (typeof showToast === 'function') showToast('Toàn bộ thẻ trong JSON đã tồn tại (trùng ID)', 'info');
+      return null;
+    }
+    try {
+      const res = await fetch('/api/english/bulk-ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cards: toSend, drills: [], force_roadmap: true }),
+      });
+      if (!res.ok) throw new Error('Không thể nạp mảng JSON vào Kho SRS');
+      const data = await res.json();
+      if (typeof _applyEnglishCardsResponse === 'function') _applyEnglishCardsResponse(data);
+      const ta = document.getElementById('ing-custom-reflex-json');
+      if (ta) ta.value = '';
+      if (typeof renderEnVocabBankView === 'function') renderEnVocabBankView();
+      _rerenderRoadmap();
+      if (typeof showToast === 'function') showToast(`Đã nạp ${data.inserted_cards || toSend.length} câu vào Lộ trình SRS!`, 'success');
       return data;
     } catch (err) {
       if (typeof showToast === 'function') showToast(err.message, 'error');
@@ -3073,13 +3139,15 @@
     }
     const mobBtn = document.querySelector('.mob-nav-btn[data-mob-tab="english"]');
     if (mobBtn) {
-      let badge = mobBtn.querySelector('.mob-eng-debt-dot');
+      const mobIco = mobBtn.querySelector('.mob-nav-ico') || mobBtn;
+      mobBtn.querySelectorAll(':scope > .mob-eng-debt-dot').forEach((d) => d.remove());
+      let badge = mobIco.querySelector('.mob-eng-debt-dot');
       if (showDot) {
         if (!badge) {
           badge = document.createElement('span');
           badge.className = 'mob-eng-debt-dot';
           badge.setAttribute('aria-hidden', 'true');
-          mobBtn.appendChild(badge);
+          mobIco.appendChild(badge);
         }
         badge.textContent = '';
       } else if (badge) {
@@ -3309,4 +3377,5 @@
   global.onRoadmapImportInput = onRoadmapImportInput;
   global.submitRoadmapImportJson = submitRoadmapImportJson;
   global.importLmwWeek1Day1Pack = importLmwWeek1Day1Pack;
+  global.importCustomReflexJsonCards = importCustomReflexJsonCards;
 })(typeof window !== 'undefined' ? window : globalThis);

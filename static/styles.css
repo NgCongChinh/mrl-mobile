@@ -7652,3 +7652,11 @@ html[data-theme="light"] .eng-evening-toast {
   border-color: #CBD5E1;
   border-left-color: #4F46E5 !important;
 }
+html[data-theme="light"] .reflex-mode-badge {
+  background: #EEF2FF;
+  border-color: #C7D2FE;
+  color: #4338CA;
+}
+html[data-theme="light"] .reflex-timer-text {
+  color: #2563EB;
+}
